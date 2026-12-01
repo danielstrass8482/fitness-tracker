@@ -120,6 +120,13 @@ Migrationen 014 und 017.
   Kraft-Aktivitaeten vor dem 01.09.2026 holt der einmalige Kraft-Backfill (State-Feld
   `kraft_backfill_fertig` in `fit_backfill_state.json`) bewusst nicht.
 
+**029 (Aufgabe 058, 01.12.2026)**: `views.fluessigkeit_tage` - Trinkmenge je Tag aus den geloggten Getraenken
+(`food_log_zutaten`, g = ml), Alkohol getrennt (Regel wie `alkohol_tage`), Anzeige-Ziel 35 ml/kg
+(`body_weight`) + Schweissverlust der Laeufe (`lauf_details`); `differenz_ml` = `getraenke_ml` - `ziel_ml`.
+Wie bei FDDB zaehlen nur Getraenke, kein Wasser aus Essen. 35 ml/kg ist eine Faustregel (Anzeige, kein
+medizinischer Zielwert) und steht nur in der CTE `konst` der View. Regeln im Kopf von
+`migrations/029_fluessigkeit_tage.sql`.
+
 ## Collections, die bewusst NICHT in der Analyse-DB liegen
 
 Siehe `docs/datenmodell.md` Abschnitt 7c: alle Secret-Felder, `settings/*`, `integrations/*`,

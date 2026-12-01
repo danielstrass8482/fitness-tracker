@@ -1279,5 +1279,6 @@ WHERE NOT (bs.s IS NOT NULL AND COALESCE(bs.n_da, 0) > 0);
 GRANT SELECT ON views.food_log_zutaten TO fuelofit_ro;
 
 -- ===== Trinkmenge je Tag (058, Migration 029_fluessigkeit_tage.sql) =====
+-- (059: danach Migration 030_fluessigkeit_essen.sql, haengt geschaetztes Wasser aus Essen an.)
 -- views.fluessigkeit_tage (inkl. Konstante 35 ml/kg) steht NUR in Migration 029 (braucht views.lauf_details
 -- aus 024/027) -- nach 027 ausfuehren.

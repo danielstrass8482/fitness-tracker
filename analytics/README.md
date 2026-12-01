@@ -127,6 +127,13 @@ Wie bei FDDB zaehlen nur Getraenke, kein Wasser aus Essen. 35 ml/kg ist eine Fau
 medizinischer Zielwert) und steht nur in der CTE `konst` der View. Regeln im Kopf von
 `migrations/029_fluessigkeit_tage.sql`.
 
+**030 (Aufgabe 059, 01.12.2026)**: `views.fluessigkeit_tage` + `essen_wasser_ml_geschaetzt` und `gesamt_inkl_essen_ml`
+(Getraenke + Essen, ohne Alkohol). SCHAETZUNG aus Makros: je 100 g `100 - Protein - KH - Fett - Ballaststoffe - 1 g Asche`
+(0..100; Ballaststoffe nicht in den Daten = 0 -> ueberschaetzt), Zeilen aus `food_log_zutaten` ohne Kategorie `getraenke`
+und ohne Alkohol-Zeilen; Zeilen ohne Gramm fehlen. Ziel/`differenz_ml` weiter nur mit Getraenken. Gemessener Wasserwert
+spaeter in CTE `w`, Spalte `wasser_g100_quelle`. Spalten aus 029 unveraendert. 029 nicht erneut einzeln ausfuehren, wenn
+030 aktiv ist (`CREATE OR REPLACE` kann Spalten nicht entfernen).
+
 ## Collections, die bewusst NICHT in der Analyse-DB liegen
 
 Siehe `docs/datenmodell.md` Abschnitt 7c: alle Secret-Felder, `settings/*`, `integrations/*`,

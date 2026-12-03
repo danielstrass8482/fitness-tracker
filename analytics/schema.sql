@@ -1282,3 +1282,7 @@ GRANT SELECT ON views.food_log_zutaten TO fuelofit_ro;
 -- (059: danach Migration 030_fluessigkeit_essen.sql, haengt geschaetztes Wasser aus Essen an.)
 -- views.fluessigkeit_tage (inkl. Konstante 35 ml/kg) steht NUR in Migration 029 (braucht views.lauf_details
 -- aus 024/027) -- nach 027 ausfuehren.
+
+-- ===== Uebungsgewicht (060, Migration 031_uebung_gewicht_kg.sql) =====
+-- views.exercise_sets.gewicht_kg sowie views.zirkel_uebungen.gewicht_kg/gewicht_kg_soll stehen NUR in Migration 031
+-- (ersetzt exercise_sets aus 012 und zirkel_uebungen aus 015, Spalten angehaengt) -- nach 015 ausfuehren.

@@ -213,3 +213,10 @@ selbst ueber `fuelofit-functions vps/garmin/heartbeat.py`, Rollen `fuelofit_fit_
 `garmin_weight` (45 Min), `fit_sync` inkl. Kraft-Saetze (45 Min), `wetter_sync` (150 Min, 60-Min-Pause nach 429). Erfolg =
 Lauf fehlerfrei UND nichts laenger als 6 h unerledigt -> Tage ohne Lauf/Wiegung erzeugen keinen Alarm. Alarm ueber
 MCP `/status?job=<name>` (`job_ok`/`job_stale`) + je ein Cloud-Monitoring-Uptime-Check/Policy, siehe `docs/monitoring.md`.
+
+**031 (Aufgabe 060, 03.12.2026)**: optionales Uebungsgewicht. Firestore-Feld `gewichtKg` (kg, Zahl > 0, additiv,
+alte Dokumente ohne Feld gueltig). Angehaengt: `views.exercise_sets.gewicht_kg` (Einzeleintrag),
+`views.zirkel_uebungen.gewicht_kg` (verwendet, aus `details[]`; bei `datenbasis='geplant'` NULL) und
+`gewicht_kg_soll` (Planwert aus `uebungen[]`, gleicher Slot wie `haltezeit_soll_sek`). Ohne Feld NULL. Uebrige Spalten
+unveraendert (EXCEPT-Vergleich vorher/nachher). Rohdaten-Export unveraendert (ganzes Dokument in `raw.entries.data`).
+Regeln im Kopf von `migrations/031_uebung_gewicht_kg.sql`.

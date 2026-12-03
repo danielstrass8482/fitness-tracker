@@ -1130,6 +1130,12 @@
             <div id="hold-inputs-container"></div>
           </div>
 
+          <!-- 060: optionales Gewicht je Übung (kg), leer = kein Gewicht -->
+          <div class="fo-field">
+            <label class="fo-label" for="training-gewicht">Gewicht (kg, optional)</label>
+            <input class="fo-input" type="text" id="training-gewicht" inputmode="decimal" autocomplete="off" placeholder="z. B. 12,5">
+          </div>
+
           <div class="fo-field">
             <label class="fo-label" for="training-notiz">Notizen</label>
             <textarea class="fo-input" id="training-notiz" rows="2" style="height:auto;padding:10px 12px;resize:vertical;"></textarea>
@@ -1732,6 +1738,10 @@
           </div>
         </div>
         <div id="plan-complete-reps" style="margin-top:10px;"></div>
+        <div style="margin-top:10px;">
+          <label for="plan-complete-gewicht" style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px;">Gewicht (kg, optional)</label>
+          <input type="text" id="plan-complete-gewicht" inputmode="decimal" autocomplete="off" placeholder="z. B. 12,5" style="width:100%;padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:14px;box-sizing:border-box;">
+        </div>
       </div>
       <div id="plan-complete-dauer-grid" class="plan-row" style="gap:12px;margin-bottom:12px;">
         <div>
@@ -2124,7 +2134,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-11-28 09:04';
+    const APP_BUILD = '2026-12-03 06:12';
     console.info('Fuelofit Build:', APP_BUILD);
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
@@ -7376,10 +7386,15 @@
       const holdSec = holdMode ? readHoldSecs() : [];
       const sets = holdMode ? '' : document.getElementById('training-sets').value;
       const notiz = document.getElementById('training-notiz').value;
+      const gewicht = parseGewichtKg(document.getElementById('training-gewicht')?.value); // 060
       
       if (!date || !type || (holdMode ? holdSec.length === 0 : !sets)) {
         const what = !date ? 'Datum' : !type ? 'Übung' : holdMode ? 'Sekunden je Satz' : 'Wiederholungen';
         showToast(`Bitte ${what} angeben` + (editingTrainingId ? ' – Eintrag unverändert' : ''), 'bad');
+        return;
+      }
+      if (!gewicht.ok) {
+        showToast(GEWICHT_KG_HINT + (editingTrainingId ? ' – Eintrag unverändert' : ''), 'bad');
         return;
       }
 
@@ -7411,6 +7426,7 @@
         garminTime: timeVal,
         timestamp: date + 'T' + (timeVal || new Date().toTimeString().slice(0,8)),
         source: 'manual',
+        ...gewichtKgField(gewicht.value), // 060: optional, fehlt bei leerem Feld
         // Eigene Arten: Anzeigename mitspeichern, damit er auch ohne Typ-Dokument angezeigt wird
         ...(type.startsWith('custom_') ? { typLabel: customTypeLabel(type) } : {})
       };
@@ -7429,6 +7445,7 @@
         toSave = { ...oldEntry, ...entry };
         if (holdMode) { delete toSave.sets; delete toSave.act_kcal_calc; }
         else delete toSave.holdSec;
+        if (!gewicht.value) delete toSave.gewichtKg; // 060: Feld geleert → Gewicht entfernen
         // Kalorienwert nur neu berechnen, wenn sich Typ, Variante oder Sätze geändert haben
         // (sonst würde z. B. ein geändertes Körpergewicht alte Einträge verschieben)
         const sameWork = !holdMode && oldEntry.act_kcal_calc !== undefined && (oldEntry.typ || oldEntry.type) === type
@@ -7457,6 +7474,7 @@
         trainingFormHoldForced = false;
         updateTrainingFormMode();
         document.getElementById('training-notiz').value = '';
+        document.getElementById('training-gewicht').value = '';
 
         showToast(oldEntry ? 'Training aktualisiert' : 'Training gespeichert', 'ok');
       } catch (err) {
@@ -7676,6 +7694,7 @@
             <div class="fo-row__sub fo-row__sub--wrap">
               ${setsDisplay}
               ${setsTotal > 0 ? `<span style="color:var(--fo-primary);margin-left:6px;">${setsTotal} Wdh.</span>` : ''}
+              ${gewichtKgOf(e) ? `<span class="training-gewicht" style="color:var(--fo-text);margin-left:6px;">· ${fmtGewichtKg(gewichtKgOf(e))}</span>` : ''}
               ${showKcal ? `<span style="color:var(--fo-text);margin-left:6px;">${fmt(displayKcal)} kcal</span>` : ''}
               ${entryStepsLabel(e.schritte) ? `<span style="color:var(--fo-text-3);margin-left:6px;">${entryStepsLabel(e.schritte)}</span>` : ''}
               ${hrLabel ? `<span style="color:var(--fo-text-3);margin-left:6px;">${hrLabel}</span>` : ''}
@@ -8088,6 +8107,7 @@
       initSetsUI(entry.sets || '');
       initHoldUI(isHoldEntry(entry) ? entry.holdSec : []);
       document.getElementById('training-notiz').value = entry.notiz || '';
+      document.getElementById('training-gewicht').value = gewichtKgOf(entry) ? String(gewichtKgOf(entry)).replace('.', ',') : '';
 
       // Bearbeiten-Modus: saveTrainingEntry prüft zuerst und überschreibt dann dasselbe Dokument.
       // Bei Fehlern bleibt der alte Eintrag unverändert und der Modus aktiv.
@@ -10166,6 +10186,42 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     // perSide fehlt bei alten Daten → false (3.1). metClass kommt für Plan-/Vorlagen-Übungen IMMER aus den
     // aktuellen Übungseinstellungen (nicht mehr pro Übung überschreibbar, Teil 2.3) – ein evtl. gespeichertes
     // altes metClass-Feld wird hier bewusst ignoriert.
+    // ── 060: optionales Gewicht (kg) je Übung ──────────────────────────────────
+    // Feld gewichtKg (Zahl > 0, kg, Dezimalstellen erlaubt, z. B. 12,5) an Einzeleinträgen (entries),
+    // Plan-Kraft-Einheiten, Zirkel-Übungen (Plan/Vorlage/Eintrag.uebungen) und Zirkel-details[].
+    // Leer = kein Gewicht: das Feld fehlt dann im Dokument (nie null/0 speichern). Reine Information –
+    // fließt in KEINE Kalorien-/Zielformel ein.
+    const GEWICHT_KG_MAX = 500;
+    const GEWICHT_KG_HINT = 'Gewicht: bitte eine Zahl größer als 0 eingeben (z. B. 12 oder 12,5) oder leer lassen';
+    // Eingabe prüfen: { ok:true, value:null } (leer), { ok:true, value:n } oder { ok:false } (0, negativ, Text, > Max)
+    function parseGewichtKg(raw) {
+      if (raw === null || raw === undefined) return { ok: true, value: null };
+      const str = String(raw).trim().replace(/\s*kg$/i, '').replace(',', '.');
+      if (str === '') return { ok: true, value: null };
+      if (!/^\d+(\.\d+)?$/.test(str)) return { ok: false, value: null };
+      const n = Number(str);
+      if (!(n > 0) || n > GEWICHT_KG_MAX) return { ok: false, value: null };
+      return { ok: true, value: Math.round(n * 100) / 100 };
+    }
+    // Gespeicherten/vorgeschlagenen Wert tolerant lesen (ungültig → kein Gewicht)
+    function gewichtKgOf(x) { return x ? parseGewichtKg(x.gewichtKg).value : null; }
+    // Nur setzen, wenn vorhanden (Spread in Objekt-Literale)
+    function gewichtKgField(v) { return v > 0 ? { gewichtKg: v } : {}; }
+    function fmtGewichtKg(v) { return String(v).replace('.', ',') + ' kg'; }
+    // Wert für ein Eingabefeld: Rohtext während der Eingabe, sonst gespeicherter Wert mit Komma
+    function gewichtKgInputValue(x) {
+      if (x && x._gewichtKgRaw !== undefined) return planEsc(x._gewichtKgRaw);
+      const v = gewichtKgOf(x);
+      return v ? String(v).replace('.', ',') : '';
+    }
+    // Editor-Eingabe in ein Arbeitsobjekt übernehmen (Rohtext + Gültigkeit merken, gültigen Wert setzen)
+    function applyGewichtKgInput(x, value) {
+      const r = parseGewichtKg(value);
+      x._gewichtKgRaw = String(value);
+      x._gewichtKgInvalid = !r.ok;
+      if (r.ok && r.value) x.gewichtKg = r.value; else delete x.gewichtKg;
+    }
+
     function normalizeZirkelUebung(x, legacyModeFallback) {
       const mode = x.mode === 'time' || x.mode === 'reps' ? x.mode : legacyModeFallback;
       const typ = x.typ || '';
@@ -10176,7 +10232,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         wdh: Math.max(0, parseInt(x.wdh) || 0),
         pauseSec: Math.max(0, Math.round(Number(x.pauseSec) || 0)),
         perSide: !!x.perSide,
-        metClass: zirkelDefaultMetClass(typ, variant)
+        metClass: zirkelDefaultMetClass(typ, variant),
+        ...gewichtKgField(gewichtKgOf(x)) // 060
       };
     }
 
@@ -10245,7 +10302,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         dauerMin: num(u.dauerMin),
         sets: kind === 'strength' ? (planRepsList(u).filter(r => r > 0).join('-') || null) : null,
         pauseSec: kind === 'strength' ? planPauseSec(u) : null,
-        notiz: u.notiz || ''
+        notiz: u.notiz || '',
+        ...(kind === 'strength' ? gewichtKgField(gewichtKgOf(u)) : {}) // 060: Zielgewicht
       };
       // Kraft mit Sets: Dauer berechnet; ältere Einheiten ohne Sets behalten ihre Zieldauer
       if (kind === 'strength') unit.dauerMin = calcSetsDauerMin(planRepsList(unit), unit.pauseSec) ?? unit.dauerMin;
@@ -10539,7 +10597,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     // Zielwert einer Zirkel-Übung: "45 s" (Halten) oder "12×" (Wiederholungen)
     function planUebungValueLabel(x) {
       const val = x.mode === 'time' ? `${x.holdSec} s` : `${x.wdh}×`;
-      return x.perSide ? `${val} je Seite` : val;
+      const kg = gewichtKgOf(x) ? ' · ' + fmtGewichtKg(gewichtKgOf(x)) : ''; // 060
+      return (x.perSide ? `${val} je Seite` : val) + kg;
     }
 
     // Kurzbeschreibung für die auto-generierte Notiz, z.B. "Push-ups Weit"
@@ -10561,7 +10620,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       const reps = planRepsList(u).filter(r => r > 0);
       if (!reps.length) return '';
       const txt = reps.every(r => r === reps[0]) ? `${reps.length} × ${reps[0]} Wdh` : `${reps.join('-')} Wdh`;
-      return txt + (reps.length > 1 && u.pauseSec > 0 ? ` · ${u.pauseSec} s Pause` : '');
+      const kg = gewichtKgOf(u) ? ' · ' + fmtGewichtKg(gewichtKgOf(u)) : ''; // 060
+      return txt + kg + (reps.length > 1 && u.pauseSec > 0 ? ` · ${u.pauseSec} s Pause` : '');
     }
 
     function planTarget(u) {
@@ -11233,6 +11293,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     window.zirkelUebungField = function(ctx, key, idx, j, field, value) {
       const x = zirkelCtxUnit(ctx, key, idx).uebungen[j];
       if (field === 'holdSec' || field === 'wdh') x[field] = parseInt(value) || 0;
+      else if (field === 'gewichtKg') applyGewichtKgInput(x, value); // 060
       else if (field === 'pauseSec') x.pauseSec = Math.max(0, Math.round(parseFloat(String(value).replace(',', '.')) || 0));
       else x[field] = value;
       zirkelCtxSummary(ctx, key, idx);
@@ -11272,6 +11333,10 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;min-height:28px;">
               <input type="checkbox" ${x.perSide ? 'checked' : ''} onchange="zirkelUebungPerSide(${args},this.checked)" style="width:18px;height:18px;flex:none;">
               je Seite
+            </label>
+            <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text);">
+              <input type="text" inputmode="decimal" autocomplete="off" class="zirkel-gewicht-input" value="${gewichtKgInputValue(x)}" placeholder="–" title="Gewicht (kg, optional)" aria-label="Gewicht (kg, optional)" oninput="zirkelUebungField(${args},'gewichtKg',this.value)" style="${inp}width:64px;flex:none;">
+              kg
             </label>
             ${zirkelMetClassBadgeHtml(x)}
           </div>
@@ -11336,7 +11401,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       return `<div class="plan-row" style="gap:8px;margin-bottom:8px;">
           <div><label style="${lbl}">Anzahl Sets</label>
             <input type="number" min="0" max="20" step="1" inputmode="numeric" pattern="[0-9]*" value="${u._reps.length || ''}" oninput="planEditSetCount('${key}',${idx},this.value)" style="${inp}"></div>
-          <div></div>
+          <div><label style="${lbl}">Gewicht (kg, optional)</label>
+            <input type="text" inputmode="decimal" autocomplete="off" class="plan-gewicht-input" value="${gewichtKgInputValue(u)}" placeholder="z. B. 12,5" oninput="planEditField('${key}',${idx},'gewichtKg',this.value)" style="${inp}"></div>
         </div>
         <div id="usets-${key}-${idx}">${renderPlanSetFields(key, idx, u, inp, lbl)}</div>
         <div style="margin-bottom:4px;"><label style="${lbl}">Pause zw. Sets (Sek)</label>
@@ -11539,6 +11605,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         const n = parseInt(value);
         u.pauseSec = n >= 0 ? n : null;
         updatePlanStrengthDauer(key, idx);
+      } else if (field === 'gewichtKg') {
+        applyGewichtKgInput(u, value); // 060
       } else {
         u[field] = value;
       }
@@ -11576,6 +11644,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       // resolveExerciseId, nicht mehr über diesen Editor – ID-Bereinigung 30.10.2026).
       for (const { key, label } of PLAN_DAYS) {
         for (const u of planDraft[key]) {
+          // 060: ungültiges Gewicht (0, negativ, Text) nicht still verwerfen
+          if (u._gewichtKgInvalid || (u.uebungen || []).some(x => x._gewichtKgInvalid)) { showToast(`${label}: ${GEWICHT_KG_HINT}`, 'bad'); return; }
           if (u.typ !== 'zirkel') continue;
           if (!(parseInt(u.runden) >= 1)) { showToast(`${label}: Zirkel braucht mind. 1 Runde`, 'bad'); return; }
           if (!u.uebungen.some(x => (x.mode === 'time' ? parseInt(x.holdSec) : parseInt(x.wdh)) > 0)) { showToast(`${label}: Zirkel braucht Übungen mit Haltezeit oder Wiederholungen`, 'bad'); return; }
@@ -11737,7 +11807,8 @@ Regeln:
   "gueltigkeit": { "<Montag einer Woche mit changes>": "nur_heute" | "nur_diese_woche" | "ab_dieser_woche" },
   "questions": [string]
 }
-- "unit" in GENAU derselben Form wie bestehende Plan-Einheiten: Zirkel = {typ:"zirkel", runden, pauseSec, prepSec, sideSwitchSec, uebungen:[{typ, variant, mode:"time"|"reps", holdSec, wdh, pauseSec, perSide}], notiz}; Lauf/Rad/Gehen/Schwimmen = {typ, distanzKm, dauerMin, notiz}; Kraft außerhalb eines Zirkels = {typ, sets:"12-11-10", pauseSec, notiz}; Ruhetag = {typ:"ruhetag"}. Ein Ruhetag wird im Plan als Tag ohne Einheiten gespeichert: ein leerer Tag in aktueller_plan IST ein Ruhetag.
+- "unit" in GENAU derselben Form wie bestehende Plan-Einheiten: Zirkel = {typ:"zirkel", runden, pauseSec, prepSec, sideSwitchSec, uebungen:[{typ, variant, mode:"time"|"reps", holdSec, wdh, pauseSec, perSide, gewichtKg?}], notiz}; Lauf/Rad/Gehen/Schwimmen = {typ, distanzKm, dauerMin, notiz}; Kraft außerhalb eines Zirkels = {typ, sets:"12-11-10", pauseSec, gewichtKg?, notiz}; Ruhetag = {typ:"ruhetag"}. Ein Ruhetag wird im Plan als Tag ohne Einheiten gespeichert: ein leerer Tag in aktueller_plan IST ein Ruhetag.
+- "gewichtKg" (optional, Zahl in kg > 0, Dezimalpunkt, z. B. 12.5): nur setzen, wenn ein Gewicht genannt ist oder in der bestehenden Einheit/Übung schon steht (dann beibehalten). Beispiel: "Bizeps-Curls 3×12 mit 12 kg" → sets:"12-12-12", gewichtKg:12 (bzw. in einer Zirkel-Übung gewichtKg:12). Ohne Gewichtsangabe das Feld weglassen; das Gewicht NIE in die notiz schreiben.
 - "remove" braucht nur unitId (unit:null). "add" braucht day+unit (unitId:null). "update" braucht day+unitId+unit.
 - Ordne Übungen, wo möglich, existierenden Schlüsseln aus bekannte_uebungen zu (Feld "typ"). Existiert eine Übung noch nicht, erfinde KEINEN Schlüssel – gib stattdessen {typ:"__new__", anzeigename, modus:"time"|"reps", perSide, intensitaet_vorschlag:"leicht"|"mittel"|"intensiv"} an.
 - Erwähne oder verwende NIEMALS eine der in pausierte_uebungen gelisteten Übungen in einer neuen/geänderten Einheit. Fragt der Nutzer explizit danach, nimm sie NICHT auf, sondern ergänze in "questions" einen Hinweis, dass sie bis zum angegebenen Datum pausiert ist.
@@ -11839,7 +11910,7 @@ Regeln:
           } else {
             reusedExercises.push(resolved.label);
           }
-          return { typ: resolved.id, variant: '', mode: x.modus === 'time' ? 'time' : 'reps', holdSec: x.holdSec || 0, wdh: x.wdh || 0, pauseSec: x.pauseSec || 0, perSide: !!x.perSide };
+          return { typ: resolved.id, variant: '', mode: x.modus === 'time' ? 'time' : 'reps', holdSec: x.holdSec || 0, wdh: x.wdh || 0, pauseSec: x.pauseSec || 0, perSide: !!x.perSide, ...gewichtKgField(gewichtKgOf(x)) };
         });
         // Serverseitige Absicherung zusätzlich zum System-Prompt (wie beim Tagescheck-Planvorschlag):
         // pausierte Übungen dürfen in keinem Fall in einer neuen/geänderten Einheit landen.
@@ -11943,7 +12014,7 @@ Regeln:
       const detail = kind === 'endurance'
         ? [unit.distanzKm ? unit.distanzKm + ' km' : '', unit.dauerMin ? unit.dauerMin + ' Min' : ''].filter(Boolean).join(' · ')
         : kind === 'strength'
-          ? [unit.sets ? unit.sets + ' Wdh' : '', unit.dauerMin ? unit.dauerMin + ' Min' : ''].filter(Boolean).join(' · ')
+          ? [unit.sets ? unit.sets + ' Wdh' : '', gewichtKgOf(unit) ? fmtGewichtKg(gewichtKgOf(unit)) : '', unit.dauerMin ? unit.dauerMin + ' Min' : ''].filter(Boolean).join(' · ')
           : (unit.dauerMin ? unit.dauerMin + ' Min' : '');
       return `<div style="font-size:13px;"><span style="font-weight:600;">${planEsc(label)}</span>${detail ? ' – ' + planEsc(detail) : ''}${unit.notiz ? '<div style="font-size:12px;color:var(--fo-text-3);margin-top:2px;">' + planEsc(unit.notiz) + '</div>' : ''}</div>`;
     }
@@ -12199,7 +12270,7 @@ Regeln:
       if (unit.typ === 'zirkel') {
         const runden = Math.max(1, parseInt(document.getElementById('plan-complete-runden').value) || 1);
         const pauseSec = Math.max(0, Math.round(parseFloat(String(document.getElementById('plan-complete-pause').value).replace(',', '.')) || 0));
-        const uebungen = unit.uebungen.map(x => ({ typ: x.typ, variant: x.variant, mode: x.mode, holdSec: x.holdSec, wdh: x.wdh, pauseSec: x.pauseSec, perSide: x.perSide, metClass: x.metClass }));
+        const uebungen = unit.uebungen.map(x => ({ typ: x.typ, variant: x.variant, mode: x.mode, holdSec: x.holdSec, wdh: x.wdh, pauseSec: x.pauseSec, perSide: x.perSide, metClass: x.metClass, ...gewichtKgField(gewichtKgOf(x)) }));
         // Manuell ohne Live-Timer: mode 'time' nimmt die Zielzeit (holdSec, je Seite bei perSide), mode
         // 'reps' schätzt 3s/Wdh (ZIRKEL_SEC_PER_WDH), bei perSide-reps ebenfalls je Seite. Gleiche Detail-
         // Form wie beim Live-Timer: time+perSide zwei Zeilen mit side, reps+perSide eine Zeile mit perSide:true.
@@ -12209,13 +12280,14 @@ Regeln:
         for (let r = 1; r <= runden; r++) {
           uebungen.forEach((x, exIdx) => {
             if (x.mode === 'time' && x.perSide) {
-              details.push({ round: r, exIdx, typ: x.typ, variant: x.variant, mode: x.mode, wdh: x.wdh, sec: x.holdSec, side: 'links' });
-              details.push({ round: r, exIdx, typ: x.typ, variant: x.variant, mode: x.mode, wdh: x.wdh, sec: x.holdSec, side: 'rechts' });
+              details.push({ round: r, exIdx, typ: x.typ, variant: x.variant, mode: x.mode, wdh: x.wdh, sec: x.holdSec, side: 'links', ...gewichtKgField(x.gewichtKg) });
+              details.push({ round: r, exIdx, typ: x.typ, variant: x.variant, mode: x.mode, wdh: x.wdh, sec: x.holdSec, side: 'rechts', ...gewichtKgField(x.gewichtKg) });
             } else {
               details.push({
                 round: r, exIdx, typ: x.typ, variant: x.variant, mode: x.mode, wdh: x.wdh,
                 sec: zirkelEstimateWorkSec(x),
-                ...(x.mode === 'reps' && x.perSide ? { perSide: true } : {})
+                ...(x.mode === 'reps' && x.perSide ? { perSide: true } : {}),
+                ...gewichtKgField(x.gewichtKg) // 060: verwendetes Gewicht = Planwert
               });
             }
           });
@@ -12246,7 +12318,10 @@ Regeln:
       const notiz = document.getElementById('plan-complete-notiz').value.trim();
       const setsVisible = document.getElementById('plan-complete-sets-wrap').style.display !== 'none';
       const setsStr = setsVisible ? planCompleteRepValues().filter(v => v > 0).join('-') : '';
+      const gewicht = setsVisible ? parseGewichtKg(document.getElementById('plan-complete-gewicht').value) : { ok: true, value: null }; // 060
       return {
+        ...gewichtKgField(gewicht.value),
+        ...(gewicht.ok ? {} : { _gewichtKgInvalid: true }),
         ...(setsStr ? { sets: setsStr } : {}), // "12-10-8" wie im Loggen-Tab
         ...(setsVisible ? { pauseSec: planCompleteSetPauseSec() } : {}),
         datum: ds,
@@ -12293,6 +12368,7 @@ Regeln:
       planCompleteCtx.planReps = isStrength ? planRepsList(unit) : [];
       document.getElementById('plan-complete-sets').value = planCompleteCtx.planReps.length || '';
       document.getElementById('plan-complete-setpause').value = isStrength ? planPauseSec(unit) : '';
+      document.getElementById('plan-complete-gewicht').value = isStrength && gewichtKgOf(unit) ? String(gewichtKgOf(unit)).replace('.', ',') : ''; // 060: Planwert vorbelegt
       if (isStrength) renderPlanCompleteReps(); // ruft auch updatePlanCompletePreview()
       else updatePlanCompletePreview();
       pushModalState();
@@ -12370,6 +12446,7 @@ Regeln:
     window.savePlanComplete = async function() {
       if (!planCompleteCtx) return;
       const base = planCompleteEntryFromInputs();
+      if (base._gewichtKgInvalid) { showToast(GEWICHT_KG_HINT, 'bad'); return; } // 060
       if (base.zeit === '00:00:00' && !(base.distanz > 0)) {
         showToast('Bitte Dauer angeben', 'bad');
         return;
@@ -12593,7 +12670,8 @@ Regeln:
       return base;
     }
     function zirkelItemValue(h) {
-      return h.mode === 'time' ? fmtZirkelTime(h.sec) : `${h.wdh}× · ${fmtZirkelTime(h.sec)}`;
+      const kg = gewichtKgOf(h) ? ' · ' + fmtGewichtKg(gewichtKgOf(h)) : ''; // 060
+      return (h.mode === 'time' ? fmtZirkelTime(h.sec) : `${h.wdh}× · ${fmtZirkelTime(h.sec)}`) + kg;
     }
 
     // Eine Runden-Zeile: zugeklappt "Runde N · Gesamtzeit", aufgeklappt zusätzlich jede Übung einzeln.
@@ -12721,7 +12799,7 @@ Regeln:
       const repsEx = isReps ? unit.uebungen[seg.exIdx] : null;
 
       const centerBlock = isReps
-        ? `<div class="fo-timer__now" style="margin:0;">${repsEx.wdh} Wdh.${repsEx.perSide ? ' je Seite' : ''}</div>
+        ? `<div class="fo-timer__now" style="margin:0;">${repsEx.wdh} Wdh.${repsEx.perSide ? ' je Seite' : ''}${gewichtKgOf(repsEx) ? ' · ' + fmtGewichtKg(gewichtKgOf(repsEx)) : ''}</div>
            <div id="zirkel-remaining" class="fo-timer__time" role="timer" aria-live="off">${fmtZirkelTime(zirkelElapsedInSegSec(t))}</div>`
         : `<div id="zirkel-remaining" class="fo-timer__time" role="timer" aria-live="off">${fmtZirkelTime(zirkelRemainingSec(t))}</div>`;
 
@@ -12835,6 +12913,7 @@ Regeln:
       const rec = { round: seg.round, exIdx: seg.exIdx, typ: ex.typ, variant: ex.variant, mode: ex.mode, wdh: ex.wdh, sec: Math.max(0, Math.round(measuredSec)) };
       if (seg.side) rec.side = seg.side; // mode 'time' + perSide: eine Zeile je Seite
       if (seg.phase === 'reps' && ex.perSide) rec.perSide = true; // mode 'reps' + perSide: eine Zeile für beide Seiten
+      if (gewichtKgOf(ex)) rec.gewichtKg = gewichtKgOf(ex); // 060: verwendetes Gewicht = Planwert (keine Eingabe im Lauf)
       t.done.push(rec);
     }
 
@@ -13061,14 +13140,15 @@ Regeln:
       const { unit, ds, planUnitId, suggestionApplied, elapsedSec, done } = t;
       const zeit = planMinToZeit(elapsedSec / 60);
       const datum = ds || planYmd(new Date());
-      const uebungen = unit.uebungen.map(x => ({ typ: x.typ, variant: x.variant, mode: x.mode, holdSec: x.holdSec, wdh: x.wdh, pauseSec: x.pauseSec, perSide: x.perSide, metClass: x.metClass }));
+      const uebungen = unit.uebungen.map(x => ({ typ: x.typ, variant: x.variant, mode: x.mode, holdSec: x.holdSec, wdh: x.wdh, pauseSec: x.pauseSec, perSide: x.perSide, metClass: x.metClass, ...gewichtKgField(gewichtKgOf(x)) }));
       // details: eine Zeile je abgeschlossener Übung/Seite (Runde, Index in uebungen, Typ, Variante, mode,
       // Zielwert, gemessene Dauer, bei perSide side bzw. perSide:true) – damit bleibt die Auswertung je
       // Übung über die Zeit möglich. exIdx macht die Zuordnung auch bei zwei Übungen mit gleichem
       // typ+variant im selben Zirkel eindeutig (siehe calcZirkelEntryKcal).
       const details = done.map(h => ({
         round: h.round, exIdx: h.exIdx, typ: h.typ, variant: h.variant, mode: h.mode, wdh: h.wdh, sec: h.sec,
-        ...(h.side ? { side: h.side } : {}), ...(h.perSide ? { perSide: true } : {})
+        ...(h.side ? { side: h.side } : {}), ...(h.perSide ? { perSide: true } : {}),
+        ...gewichtKgField(h.gewichtKg) // 060
       }));
       const autoNotiz = `${unit.runden}× ` + uebungen.map(planUebungShort).join(' / ');
       const timeNow = new Date().toTimeString().slice(0, 8);
@@ -13239,6 +13319,7 @@ Regeln:
     };
 
     window.saveZirkelTemplate = async function() {
+      if ((zirkelTemplateDraft.uebungen || []).some(x => x._gewichtKgInvalid)) { showToast(GEWICHT_KG_HINT, 'bad'); return; } // 060
       const cfg = normalizeZirkelTemplate(zirkelTemplateDraft);
       if (!cfg.name) { showToast('Bitte einen Namen für die Vorlage eingeben'); return; }
       if (!cfg.uebungen.length) { showToast('Mindestens eine Übung nötig', 'bad'); return; }

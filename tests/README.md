@@ -186,3 +186,7 @@ zusätzliche Nutzen einer zweiten, entfernten Ausführung ist bei einer Ein-Pers
   zeigen "1 Portion"/"<n> Portionen" statt "<amount>g"; Gramm-Einträge, `unit: 'grams'` und
   Gramm-Heuristik bleiben "<amount>g", aufgeklappte Zutatenzeilen unverändert. Zeilen-/Mahlzeit-kcal
   und `getDayIntakeTotals` unverändert, keine Writes auf logEntries/foods/recipes.
+
+- `run-060a-vorschlag-kg.js` (Aufgabe 060a): Tagescheck-Planvorschlag und `gewichtKg` – Prompt und
+  `plan_heute` kennen das Feld, Originalgewicht derselben Übung (typ + variant) bleibt erhalten, ein
+  anderes Gewicht gilt, "In Plan übernehmen" schreibt es mit. KI gestubbt.

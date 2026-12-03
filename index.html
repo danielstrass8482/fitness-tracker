@@ -2134,7 +2134,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-03 06:12';
+    const APP_BUILD = '2026-12-03 11:25';
     console.info('Fuelofit Build:', APP_BUILD);
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
@@ -8561,8 +8561,8 @@
     function dailyCheckPlanUnitSummary(u) {
       return u.typ === 'zirkel'
         ? { id: u.id, typ: 'zirkel', runden: u.runden, dauer_min: u.dauerMin,
-            uebungen: (u.uebungen || []).map(x => ({ typ: x.typ, variant: x.variant, mode: x.mode, holdSec: x.holdSec, wdh: x.wdh })) }
-        : { id: u.id, typ: u.typ, variant: u.variant || null, distanz_km: u.distanzKm || null, dauer_min: u.dauerMin || null, notiz: u.notiz || null };
+            uebungen: (u.uebungen || []).map(x => ({ typ: x.typ, variant: x.variant, mode: x.mode, holdSec: x.holdSec, wdh: x.wdh, ...gewichtKgField(gewichtKgOf(x)) })) } // 060a: gewichtKg
+        : { id: u.id, typ: u.typ, variant: u.variant || null, distanz_km: u.distanzKm || null, dauer_min: u.dauerMin || null, notiz: u.notiz || null, ...gewichtKgField(gewichtKgOf(u)) };
     }
 
     // ── 027b: offene Plan-Einheiten des Tages (nur für die MAKRO-Prognose) ─────────────────────────
@@ -8999,7 +8999,8 @@ Regeln:
 - Wenn alkohol.letzte_3_tage nicht leer ist: verknüpfe es explizit mit letzte_nacht und mit alkohol.persoenliches_muster, nenne n. Bei persoenliches_muster.tooFewData=true sag klar, dass dafür noch zu wenig Daten vorliegen.
 - Begründe mit Trends/Abweichungen; fehlen Daten oder ist das Signal schwach, sag das und senke confidence.
 - Maximal 2 actions, je ein Satz, konkret für heute.
-- Wenn eine Änderung der heutigen Plan-Einheit (plan_heute) sinnvoll ist, liefere eine konkrete alternative Einheit in planSuggestion.unit – gleiche Form wie eine Plan-Einheit: Lauf/Rad/Gehen = {typ, distanz_km, dauer_min, notiz}, Zirkel = {typ:"zirkel", runden, uebungen:[{typ, variant, mode, holdSec, wdh, pauseSec, perSide}]}, Ruhetag = {typ:"ruhetag"}. Ändere NIE den Plan selbst, schlage nur vor. Ohne sinnvolle Änderung: planSuggestion = null.
+- Wenn eine Änderung der heutigen Plan-Einheit (plan_heute) sinnvoll ist, liefere eine konkrete alternative Einheit in planSuggestion.unit – gleiche Form wie eine Plan-Einheit: Lauf/Rad/Gehen = {typ, distanz_km, dauer_min, notiz}, Zirkel = {typ:"zirkel", runden, uebungen:[{typ, variant, mode, holdSec, wdh, pauseSec, perSide, gewichtKg?}]}, Kraft außerhalb eines Zirkels = {typ, variant, sets:"12-11-10", pauseSec, gewichtKg?, notiz}, Ruhetag = {typ:"ruhetag"}. Ändere NIE den Plan selbst, schlage nur vor. Ohne sinnvolle Änderung: planSuggestion = null.
+- "gewichtKg" (optional, Zahl in kg > 0, Dezimalpunkt): Übernimmst du eine Übung aus plan_heute, die ein gewichtKg hat, gib es unverändert mit – außer du schlägst bewusst ein anderes Gewicht vor. Erfinde kein Gewicht für Übungen ohne Angabe.
 - Schlage NIEMALS eine der in uebungen_pausiert gelisteten Übungen vor (auch nicht als einzelne Übung innerhalb eines Zirkel-Vorschlags) – der Nutzer kann sie aktuell nicht ausführen. Lasse sie bei einem Zirkel-Vorschlag einfach weg; wähle für einen Einzelübungs-Vorschlag eine andere, nicht pausierte Übung.
 - Erwähne eine pausierte Übung NIEMALS als Aktion oder in der Headline (sie wird ohnehin automatisch übersprungen, ein Hinweis darauf ist nutzlos) – höchstens EIN neutraler Halbsatz im reason-Feld, falls relevant.
 - subjektiverStatus.status "angeschlagen" oder "krank" hat Vorrang vor guten Messwerten: empfiehl reduzierte Intensität bzw. Pause, auch wenn illness_signale.flagged=false ist. Bei status="krank" niemals status="gruen" zurückgeben. Formuliere Messwert-Aussagen immer als Einschränkung ("keine Infektzeichen in den Messwerten"), NIE als absolute Aussage über den Gesundheitszustand ("du bist nicht krank"). confidence bezieht sich NUR auf die Messwert-Einschätzung; widersprechen sich Messwerte und subjektiverStatus, benenne das in einem kurzen Satz im reason-Feld.
@@ -9100,6 +9101,29 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       }
     }
 
+    // 060a: Übernimmt der Vorschlag eine Übung der Original-Einheit (gleicher typ + variant) ohne eigenes
+    // gewichtKg, bleibt das Originalgewicht erhalten; ein im Vorschlag genanntes Gewicht gilt. Kommt dieselbe
+    // Übung mehrfach vor, wird der Reihe nach zugeordnet (überzählige: wie die letzte des Originals).
+    // Gilt für Zirkel-Übungen und Kraft-Einzeleinheiten; verändert die übergebenen Objekte nicht.
+    function keepOriginalGewichtKg(originalUnit, suggestedUnit) {
+      if (!originalUnit || !suggestedUnit || suggestedUnit.typ === 'ruhetag') return suggestedUnit;
+      const exercisesOf = u => u.typ === 'zirkel' ? (u.uebungen || []) : [u];
+      const keyOf = x => (x.typ || '') + '|' + String(x.variant || '').trim();
+      const origByKey = {};
+      exercisesOf(originalUnit).forEach(x => (origByKey[keyOf(x)] ||= []).push(x));
+      const seen = {};
+      const keep = x => {
+        const k = keyOf(x);
+        const n = seen[k] = (seen[k] || 0) + 1;
+        const list = origByKey[k];
+        if (!list || gewichtKgOf(x)) return x;
+        const kg = gewichtKgOf(list[Math.min(n, list.length) - 1]);
+        return kg ? { ...x, gewichtKg: kg } : x;
+      };
+      if (suggestedUnit.typ === 'zirkel') return { ...suggestedUnit, uebungen: (suggestedUnit.uebungen || []).map(keep) };
+      return planUnitKind(suggestedUnit.typ) === 'strength' ? keep(suggestedUnit) : suggestedUnit;
+    }
+
     // Teil 2.2: true, wenn sich suggestedUnit von originalUnit NUR dadurch unterscheidet, dass der/die
     // pausierten Slots fehlen oder durch etwas anderes ERSETZT wurden – alle anderen Parameter (Runden,
     // Pause, Wiederholungen/Haltezeit/jeSeite der NICHT pausierten Übungen) sind identisch. Zwei Muster
@@ -9119,7 +9143,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       if ((originalUnit.prepSec || 0) !== (suggestedUnit.prepSec || 0)) return false;
       const sameUebung = (a, b) => a.typ === b.typ && (a.variant || '') === (b.variant || '') && a.mode === b.mode &&
         (a.wdh || null) === (b.wdh || null) && (a.holdSec || null) === (b.holdSec || null) &&
-        !!a.perSide === !!b.perSide && (a.pauseSec || 0) === (b.pauseSec || 0);
+        !!a.perSide === !!b.perSide && (a.pauseSec || 0) === (b.pauseSec || 0) &&
+        gewichtKgOf(a) === gewichtKgOf(b); // 060a: eine reine Gewichtsänderung ist eine echte Änderung
       const orig = originalUnit.uebungen || [];
       const sug = suggestedUnit.uebungen || [];
       if (sug.length === orig.length) {
@@ -9166,13 +9191,14 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
             planSuggestion = { originalUnitId: ps.originalUnitId, reason: String(ps.reason).slice(0, 150), unit: { typ: 'ruhetag' } };
           } else {
             try {
-              const normalized = normalizePlanUnit(ps.unit);
+              let normalized = normalizePlanUnit(ps.unit);
               // Ein Vorschlag darf nie eine pausierte Übung enthalten (Teil 3): bei einem Zirkel wird
               // sie herausgefiltert (Dauer neu berechnet); besteht der Zirkel danach aus 0 Übungen,
               // oder schlägt der Vorschlag direkt eine pausierte Übung als Einheit vor, wird der ganze
               // Vorschlag verworfen statt eine leere/pausierte Einheit anzuzeigen.
               const todayStr = berlinTodayStr();
               const originalUnit = dailyCheckPlanUnitsForDay(todayStr).find(u => u.id === ps.originalUnitId) || null;
+              normalized = keepOriginalGewichtKg(originalUnit, normalized); // 060a
               if (normalized.typ === 'zirkel') {
                 const activeUebungen = (normalized.uebungen || []).filter(x => !isExercisePaused(x.typ, todayStr));
                 if (!activeUebungen.length) {
@@ -10858,7 +10884,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     // Vorschlag einen pausierten Slot durch etwas anderes (Muster a: gleiche Anzahl), bleibt der Vorschlag
     // unverändert (Ersatz ist gewollt, nichts wieder einfügen). Andere Typen unverändert.
     function planUnitFromSuggestion(orig, sugg, todayStr) {
-      const unit = normalizePlanUnit({ ...sugg.unit, id: sugg.originalUnitId });
+      // 060a: auch beim Übernehmen (z. B. ältere gespeicherte Vorschläge ohne gewichtKg) Originalgewicht behalten
+      const unit = normalizePlanUnit({ ...keepOriginalGewichtKg(orig, sugg.unit), id: sugg.originalUnitId });
       if (!orig || orig.typ !== 'zirkel' || unit.typ !== 'zirkel') return unit;
       const origEx = orig.uebungen || [];
       if ((unit.uebungen || []).length === origEx.length) return unit;

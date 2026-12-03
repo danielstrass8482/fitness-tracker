@@ -38,6 +38,7 @@ const TESTS = [
   { file: 'run-055-builder-mehrere-wochen.js', args: [] },
   { file: 'run-056a-portion-anzeige.js', args: [] },
   { file: 'run-060-gewicht-kg.js', args: [] },
+  { file: 'run-060a-vorschlag-kg.js', args: [] },
 ];
 
 function statusFor(code) {

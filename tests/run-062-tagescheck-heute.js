@@ -67,6 +67,17 @@ const OURA = (d, extra) => ({ id: d, data: { date: d, sleepDurationSec: 7.5 * 36
     check('5: Atem-Baseline 14', p.baselines.atemfrequenz.baseline_28t === 14, p.baselines.atemfrequenz);
     await page.close();
   }
+  { // (d) NB1: Fragment-Nacht (kein sleepScore/readinessScore, 840 s) mit allen Phasenfeldern
+    const stages = { deepSleepSec: 72, remSleepSec: 0, lightSleepSec: 792, awakeSec: 120, sleepEfficiency: 88, respiratoryRate: 15.2, sleepLatencySec: 600, bedtimeStart: '2026-11-18T23:12:00+01:00' };
+    const frag = OURA(TODAY, { ...stages, sleepDurationSec: 840, sleepScore: null, readinessScore: null });
+    const { page, p } = await payload(browser, store({ oura: [frag, OURA('2026-11-18', { respiratoryRate: 14 })] }));
+    const l = p.letzte_nacht;
+    const keys = ['schlafdauer_std', 'tiefschlaf_std', 'remschlaf_std', 'leichtschlaf_std', 'wachzeit_min', 'schlaf_effizienz_prozent', 'einschlafzeit_min', 'bettzeit_beginn', 'atemfrequenz_pro_min'];
+    check('d: Fragment -> Schlaf-/Morgenfelder null', keys.every(k => l[k] === null), l);
+    check('d: Atem-Abweichung null, Baseline bleibt', p.baselines.atemfrequenz.abweichung_heute === null && p.baselines.atemfrequenz.baseline_28t === 14, p.baselines.atemfrequenz);
+    check('d: Bestandsfelder unverändert', l.hrv_ms === 50 && l.ruhepuls_bpm === 52 && l.temperaturabweichung_c === 0.1, l);
+    await page.close();
+  }
   await browser.close();
   console.log(ok ? '\n062: alle Prüfungen grün' : '\n062: FEHLGESCHLAGEN');
   process.exit(ok ? 0 : 1);

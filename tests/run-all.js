@@ -39,6 +39,7 @@ const TESTS = [
   { file: 'run-056a-portion-anzeige.js', args: [] },
   { file: 'run-060-gewicht-kg.js', args: [] },
   { file: 'run-060a-vorschlag-kg.js', args: [] },
+  { file: 'run-062-tagescheck-heute.js', args: [] },
 ];
 
 function statusFor(code) {

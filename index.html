@@ -2134,7 +2134,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-03 11:25';
+    const APP_BUILD = '2026-12-04 13:30';
     console.info('Fuelofit Build:', APP_BUILD);
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
@@ -2280,7 +2280,7 @@
     // das serverseitige ouraComplete-Feld, hier direkt aus den Werten berechnet statt aus dem
     // gespeicherten Feld, damit auch ältere, vor diesem Fix geschriebene Tage ohne das Feld korrekt
     // behandelt werden). Tagesaktivität (Schritte, activityScore, Kalorien) ist davon NICHT betroffen.
-    const OURA_NIGHT_FIELDS = new Set(['sleepScore', 'sleepDurationSec', 'hrvAvg', 'restingHr', 'deepSleepSec', 'tempDeviation', 'readinessScore']);
+    const OURA_NIGHT_FIELDS = new Set(['sleepScore', 'sleepDurationSec', 'hrvAvg', 'restingHr', 'deepSleepSec', 'tempDeviation', 'readinessScore', 'respiratoryRate']);
     function ouraWindowAvg(field, days, endDateStr) {
       const vals = [];
       const end = new Date((endDateStr || berlinTodayStr()) + 'T12:00:00');
@@ -8861,13 +8861,25 @@
       const lastNightDurationImplausible = !!lastNightRaw && lastNightRaw.sleepScore == null &&
         lastNightRaw.sleepDurationSec != null && lastNightRaw.sleepDurationSec < 3 * 3600;
 
+      const secToH = v => v == null ? null : Math.round(v / 36) / 100;
+      // ISO mit Offset ("2026-12-03T23:12:00+01:00") -> lokale Wanduhrzeit des Rings (Teil nach T, HH:MM)
+      const bedtimeHHMM = v => (typeof v === 'string' && /T\d\d:\d\d/.test(v)) ? v.slice(v.indexOf('T') + 1, v.indexOf('T') + 6) : null;
       const lastNight = lastNightRaw ? {
         schlafdauer_std: (!lastNightDurationImplausible && lastNightRaw.sleepDurationSec != null) ? Math.round(lastNightRaw.sleepDurationSec / 36) / 100 : null,
         schlaf_score: lastNightRaw.sleepScore ?? null,
         readiness_score: lastNightRaw.readinessScore ?? null,
         hrv_ms: lastNightRaw.hrvAvg ?? null,
         ruhepuls_bpm: lastNightRaw.restingHr ?? null,
-        temperaturabweichung_c: lastNightRaw.tempDeviation ?? null
+        temperaturabweichung_c: lastNightRaw.tempDeviation ?? null,
+        // 062: Schlafphasen (h), Effizienz, Wachzeit, Bettzeit, Atemfrequenz – nur vorhandene Oura-Felder, sonst null
+        tiefschlaf_std: secToH(lastNightRaw.deepSleepSec),
+        remschlaf_std: secToH(lastNightRaw.remSleepSec),
+        leichtschlaf_std: secToH(lastNightRaw.lightSleepSec),
+        wachzeit_min: lastNightRaw.awakeSec != null ? Math.round(lastNightRaw.awakeSec / 60) : null,
+        schlaf_effizienz_prozent: lastNightRaw.sleepEfficiency ?? null,
+        einschlafzeit_min: lastNightRaw.sleepLatencySec != null ? Math.round(lastNightRaw.sleepLatencySec / 60) : null,
+        bettzeit_beginn: bedtimeHHMM(lastNightRaw.bedtimeStart),
+        atemfrequenz_pro_min: lastNightRaw.respiratoryRate ?? null
       } : null;
 
       const baselineField = (field, dec) => {
@@ -8892,7 +8904,8 @@
         hrv: baselineField('hrvAvg', 1),
         ruhepuls: baselineField('restingHr', 1),
         schlafdauer_std: sleepBaseline,
-        temperaturabweichung: baselineField('tempDeviation', 2)
+        temperaturabweichung: baselineField('tempDeviation', 2),
+        atemfrequenz: baselineField('respiratoryRate', 1)
       };
 
       const illness = detectIllnessSignals(todayStr);
@@ -8913,7 +8926,42 @@
           schritte: (e.schritte || 0) > 0 ? e.schritte : null
         }));
 
-      const planToday = dailyCheckPlanUnitsForDay(todayStr).map(dailyCheckPlanUnitSummary);
+      // 062: heute bereits erfasste Einheiten (gleiche Abbildung/Filter wie training_letzte_7_tage) + Uhrzeit
+      const mapTraining = e => ({
+        datum: e.datum, typ: e.typ, dauer: e.zeit || null,
+        distanz_km: e.distanz > 0 ? e.distanz : null,
+        kcal: Math.round(activityKcalForGoal(e) || e.act_kcal_calc || e.kalorien || 0) || null,
+        garmin_name: e.notiz || null,
+        schritte: (e.schritte || 0) > 0 ? e.schritte : null
+      });
+      const todayEntries = getEffectiveTrainingEntries()
+        .filter(e => e.typ !== 'tageslog' && e.typ !== 'phonesteps' && !e.covered && e.datum === todayStr);
+      const heuteErfasst = todayEntries.map(e => {
+        const t = /^\d\d:\d\d/.test(e.garminTime || '') ? e.garminTime.slice(0, 5) : null;
+        return { ...mapTraining(e), startzeit: t };
+      });
+      const uhrzeitJetzt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+      // erledigt: wie plannedOpenUnitsKcal (gleiche planUnitId oder gleicher typ)
+      const planToday = dailyCheckPlanUnitsForDay(todayStr).map(u => ({
+        ...dailyCheckPlanUnitSummary(u),
+        erledigt: u.typ === 'ruhetag' ? false : todayEntries.some(e => (e.planUnitId && e.planUnitId === u.id) || e.typ === u.typ)
+      }));
+
+      // 062: einfache Belastungs-Kennzahl (Aktivitäts-kcal, activityKcalForGoal), NICHT Garmin-Load
+      const loadKcalRange = (fromOff, toOff) => {
+        const from = dailyCheckShiftDate(todayStr, fromOff), to = dailyCheckShiftDate(todayStr, toOff);
+        return getEffectiveTrainingEntries()
+          .filter(e => e.typ !== 'tageslog' && e.typ !== 'phonesteps' && !e.covered && e.datum >= from && e.datum <= to)
+          .reduce((sum, e) => sum + (activityKcalForGoal(e) || e.act_kcal_calc || e.kalorien || 0), 0);
+      };
+      const load7 = Math.round(loadKcalRange(-7, -1));
+      const load28Weekly = Math.round(loadKcalRange(-28, -1) / 4);
+      const belastung = {
+        aktivitaets_kcal_letzte_7_tage: load7,
+        aktivitaets_kcal_wochenschnitt_28_tage: load28Weekly,
+        verhaeltnis_7_zu_28: load28Weekly > 0 ? Math.round(load7 / load28Weekly * 100) / 100 : null,
+        hinweis: 'Einfaches Verhältnis der Aktivitäts-kcal (letzte 7 Tage ohne heute / Wochenschnitt der letzten 28 Tage ohne heute), KEINE Garmin-Trainingsbelastung. Nur als Kontext.'
+      };
       const planTomorrow = dailyCheckPlanUnitsForDay(dailyCheckShiftDate(todayStr, 1)).map(dailyCheckPlanUnitSummary);
 
       const nutritionHistory = [];
@@ -8923,7 +8971,13 @@
         if (!entries.length) continue;
         const kcal = Math.round(entries.reduce((s, e) => s + (e.kcal || 0), 0));
         const goal = Math.round(window.calcHistoricalKcalGoal(d)?.total || 0);
-        nutritionHistory.push({ datum: d, kcal_ist: kcal, kcal_ziel: goal || null });
+        const sumF = f => Math.round(entries.reduce((s, e) => s + (Number(e[f]) || 0), 0));
+        const mg = calcMacroGoals(d);
+        nutritionHistory.push({
+          datum: d, kcal_ist: kcal, kcal_ziel: goal || null,
+          protein_g: sumF('protein'), kohlenhydrate_g: sumF('carbs'), fett_g: sumF('fat'),
+          protein_ziel_g: mg.protein, kohlenhydrate_ziel_g: mg.carbs, fett_ziel_g: mg.fat
+        });
       }
       const todayGoalObj = window.calcHistoricalKcalGoal(todayStr) || { base: 0, activity: 0, daily: 0, total: 0 };
 
@@ -8952,7 +9006,10 @@
         baselines,
         illness_signale: illness,
         alkohol: { letzte_3_tage: alcoholRecent, persoenliches_muster: alcoholPattern },
+        uhrzeit_jetzt: uhrzeitJetzt,
         training_letzte_7_tage: trainingHistory,
+        heute_erfasst: heuteErfasst,
+        belastung,
         plan_heute: planToday,
         plan_morgen: planTomorrow,
         ernaehrung_letzte_3_tage: nutritionHistory,
@@ -9005,6 +9062,8 @@ Regeln:
 - Erwähne eine pausierte Übung NIEMALS als Aktion oder in der Headline (sie wird ohnehin automatisch übersprungen, ein Hinweis darauf ist nutzlos) – höchstens EIN neutraler Halbsatz im reason-Feld, falls relevant.
 - subjektiverStatus.status "angeschlagen" oder "krank" hat Vorrang vor guten Messwerten: empfiehl reduzierte Intensität bzw. Pause, auch wenn illness_signale.flagged=false ist. Bei status="krank" niemals status="gruen" zurückgeben. Formuliere Messwert-Aussagen immer als Einschränkung ("keine Infektzeichen in den Messwerten"), NIE als absolute Aussage über den Gesundheitszustand ("du bist nicht krank"). confidence bezieht sich NUR auf die Messwert-Einschätzung; widersprechen sich Messwerte und subjektiverStatus, benenne das in einem kurzen Satz im reason-Feld.
 - Ernährung: kalorienziel_ist ist nur der ZWISCHENSTAND des Kalorienziels (bisher Erfasstes und Gemessenes; geplante Einheiten und kommende Schritte fehlen noch) – benenne es als Zwischenstand, nenne KEIN erwartetes oder prognostiziertes Kalorien-Tagesziel und rechne keine Schritte hoch; sprich nie von einem "reduzierten Tagesziel", nur weil der Zwischenstand niedrig ist. Richte Ernährungsempfehlungen an der Makro-Prognose (makro_prognose; wenn aktiv=false an makroziele_heute) aus. Bei offener Ausdauereinheit (makro_prognose.aktiv, z.B. Lauf in plan_heute) gehe auf die Kohlenhydrate (Menge laut Prognose, vorher/nachher) ein.
+- Tageszeit und erledigte Einheiten: uhrzeit_jetzt ist die aktuelle Uhrzeit; heute_erfasst sind die heute schon erfassten Einheiten. Hat eine Einheit in plan_heute erledigt=true, gib dafür KEINE Vorbereitungs-Tipps und schlage sie nicht erneut vor; sprich stattdessen über Erholung und die Ernährung danach (Kohlenhydrate/Protein nach den Makrozielen). Ist erledigt=false, verhalte dich wie bisher. Beziehe dich bei späterer Uhrzeit auf den Rest des Tages, nicht auf "heute Morgen".
+- belastung ist nur Kontext (einfaches Kalorien-Verhältnis, keine Garmin-Belastung) – erfinde keine Schwellenwerte. Schlafphasen, Effizienz, Wachzeit, Bettzeit und Atemfrequenz (letzte_nacht, baselines.atemfrequenz) nutze nur, wenn vorhanden (null = unbekannt), und nur im Vergleich zur eigenen Baseline. ernaehrung_letzte_3_tage enthält Ist-Makros und Makroziele je Tag.
 - Sprache: Deutsch, informelles "du".
 
 Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor oder danach, kein Markdown-Codeblock:

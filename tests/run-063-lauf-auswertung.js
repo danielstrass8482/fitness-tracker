@@ -39,7 +39,7 @@ const STORE = {
 let ok = true;
 function check(n, c, d) { console.log(`${c ? 'OK  ' : 'FAIL'} ${n}` + (!c && d !== undefined ? ` (${JSON.stringify(d)})` : '')); if (!c) ok = false; }
 const raReads = p => p.evaluate(u => (window.__TEST_DOC_READS__ || []).filter(x => x.startsWith(u + '/runAnalysis')), U);
-const box = (p, aid) => p.$eval(`.run-analysis[data-activity-id="${aid}"]`, el => el.innerText).catch(() => null);
+const box = (p, aid) => p.$eval(`#training-history .run-analysis[data-activity-id="${aid}"]`, el => el.innerText).catch(() => null);
 const goalText = p => p.$eval('#daily-kcal-goal', el => el.textContent.trim());
 
 (async () => {
@@ -58,57 +58,57 @@ const goalText = p => p.$eval('#daily-kcal-goal', el => el.textContent.trim());
   await page.click('button.sub-tab[data-subtab="training-log"]');
   await page.waitForTimeout(150);
 
-  const ids = await page.$$eval('.run-analysis', b => b.map(x => x.dataset.activityId).sort());
+  const ids = await page.$$eval('#training-history .run-analysis', b => b.map(x => x.dataset.activityId).sort());
   check('Auswertung-Zeile nur unter Läufen (nicht E-Bike)', ids.join() === '7001,7002,7004', ids);
   check('Zugeklappt: "Auswertung ▸", kein Inhalt', (await box(page, '7001')).trim() === 'Auswertung ▸');
   check('Zugeklappt: kein runAnalysis-Read', (await raReads(page)).length === 0, await raReads(page));
   if (process.env.SHOT) await page.locator('#training-history').screenshot({ path: process.env.SHOT + '-zu.png' });
 
-  await page.click('.run-analysis[data-activity-id="7001"] .run-analysis-toggle');
-  await page.waitForSelector('.run-analysis[data-activity-id="7001"] .ra-km');
+  await page.click('#training-history .run-analysis[data-activity-id="7001"] .run-analysis-toggle');
+  await page.waitForSelector('#training-history .run-analysis[data-activity-id="7001"] .ra-km');
   const t1 = await box(page, '7001');
   check('Aufgeklappt: genau 1 Read runAnalysis/7001', JSON.stringify(await raReads(page)) === JSON.stringify([`${U}/runAnalysis/7001`]), await raReads(page));
   check('Kopf "Auswertung ▾"', t1.startsWith('Auswertung ▾'));
   check('Satz Effizienz-Vergleich', t1.includes('Effizienz 1,5 % besser als Ø der letzten 2 Läufe auf dieser Runde.'), t1);
   check('Satz Drift (stabil, ohne km 1, Hm-Hinweis)', t1.includes('Puls blieb stabil (HF-Drift −0,7 %, ohne km 1) – 2. Hälfte mit 44 m weniger Anstieg.'), t1);
   check('Kennzahlen', t1.includes('12,50 km · 1:03:09 · 5:03 /km') && t1.includes('Ø-HF 152 · max 166 (Brustgurt)') && t1.includes('Kadenz 184 · Hm +108/−106') && t1.includes('Effizienz 1,302') && t1.includes('Pausen 1 (0:04) · Gehphasen 0'), t1);
-  const kmRows = await page.$$eval('.run-analysis[data-activity-id="7001"] .ra-km tr', r => r.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
+  const kmRows = await page.$$eval('#training-history .run-analysis[data-activity-id="7001"] .ra-km tr', r => r.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
   check('km-Tabelle inkl. Rest-km', kmRows.length === 4 && kmRows[1] === '1 5:21 141 +20/−0' && kmRows[3] === '0,50 5:00 149 +0/−9', kmRows);
-  const halves = await page.$$eval('.run-analysis[data-activity-id="7001"] .ra-drift tr', r => r.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
+  const halves = await page.$$eval('#training-history .run-analysis[data-activity-id="7001"] .ra-drift tr', r => r.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
   check('Hälften mit Hm', halves[1] === '1. Hälfte 5:04 152 +66/−29' && halves[2] === '2. Hälfte 5:00 153 +22/−75', halves);
-  const vg = await page.$$eval('.run-analysis[data-activity-id="7001"] .ra-vergleich tr', r => r.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
+  const vg = await page.$$eval('#training-history .run-analysis[data-activity-id="7001"] .ra-vergleich tr', r => r.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
   check('Vergleichstabelle heute + 2', vg.length === 4 && vg[1] === 'heute 1:03:09 5:03 152 1,302' && vg[2] === '05.11. 1:03:43 5:08 154 1,264', vg);
   check('Pace-Platz im Titel', t1.includes('Gleiche Runde – letzte 2 · Pace-Platz 1 von 3'), t1);
   const ov = await page.$eval('#training-history', el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
   check('360 px: kein horizontaler Überlauf', ov.sw <= ov.cw, ov);
   if (process.env.SHOT) {
-    await page.$eval('.run-analysis[data-activity-id="7001"]', el => el.scrollIntoView());
+    await page.$eval('#training-history .run-analysis[data-activity-id="7001"]', el => el.scrollIntoView());
     await page.locator('#training-history').screenshot({ path: process.env.SHOT + '-auf.png' });
   }
 
   // zu und wieder auf: kein zweiter Read (Cache)
-  await page.click('.run-analysis[data-activity-id="7001"] .run-analysis-toggle');
+  await page.click('#training-history .run-analysis[data-activity-id="7001"] .run-analysis-toggle');
   check('Wieder zugeklappt', (await box(page, '7001')).trim() === 'Auswertung ▸');
-  await page.click('.run-analysis[data-activity-id="7001"] .run-analysis-toggle');
-  await page.waitForSelector('.run-analysis[data-activity-id="7001"] .ra-km');
+  await page.click('#training-history .run-analysis[data-activity-id="7001"] .run-analysis-toggle');
+  await page.waitForSelector('#training-history .run-analysis[data-activity-id="7001"] .ra-km');
   check('Erneut auf: kein zweiter Read', (await raReads(page)).length === 1);
 
   // fehlendes Dokument
-  await page.click('.run-analysis[data-activity-id="7002"] .run-analysis-toggle');
-  await page.waitForFunction(() => /Garmin-Abgleich/.test(document.querySelector('.run-analysis[data-activity-id="7002"]').innerText));
+  await page.click('#training-history .run-analysis[data-activity-id="7002"] .run-analysis-toggle');
+  await page.waitForFunction(() => /Garmin-Abgleich/.test(document.querySelector('#training-history .run-analysis[data-activity-id="7002"]').innerText));
   check('Ohne Dokument: Hinweis', (await box(page, '7002')).includes('Auswertung folgt nach dem Garmin-Abgleich'));
 
   // Handgelenk
-  await page.click('.run-analysis[data-activity-id="7004"] .run-analysis-toggle');
-  await page.waitForSelector('.run-analysis[data-activity-id="7004"] .ra-km');
+  await page.click('#training-history .run-analysis[data-activity-id="7004"] .run-analysis-toggle');
+  await page.waitForSelector('#training-history .run-analysis[data-activity-id="7004"] .ra-km');
   const t3 = await box(page, '7004');
   check('Handgelenk: Hinweis-Satz, keine Effizienz', t3.includes('Puls vom Handgelenk – HF-Werte, Effizienz und Drift nicht ausgewertet.') && t3.includes('HF: Handgelenk, nicht ausgewertet') && !t3.includes('Effizienz 1,') && t3.includes('Pace: Platz 1 von 2 auf dieser Runde (letzter Lauf + heute).'), t3);
 
   // Fehlerfall Read
   await page.evaluate(u => { window.__TEST_FAIL_PATHS__ = [u + '/runAnalysis/7002']; }, U);
-  await page.click('.run-analysis[data-activity-id="7002"] .run-analysis-toggle');
-  await page.click('.run-analysis[data-activity-id="7002"] .run-analysis-toggle');
-  await page.waitForFunction(() => /nicht geladen/.test(document.querySelector('.run-analysis[data-activity-id="7002"]').innerText));
+  await page.click('#training-history .run-analysis[data-activity-id="7002"] .run-analysis-toggle');
+  await page.click('#training-history .run-analysis[data-activity-id="7002"] .run-analysis-toggle');
+  await page.waitForFunction(() => /nicht geladen/.test(document.querySelector('#training-history .run-analysis[data-activity-id="7002"]').innerText));
   check('Lesefehler: Hinweis statt Absturz', (await box(page, '7002')).includes('Auswertung konnte nicht geladen werden.'));
 
   check('Keine Writes durch die Auswertung', (await page.evaluate(() => window.__TEST_WRITES__)).length === writes0);

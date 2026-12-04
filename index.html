@@ -209,6 +209,7 @@
     .fo-row__end small{display:block;font-size:var(--fo-fs-caption);line-height:var(--fo-lh-caption);font-weight:400;color:var(--fo-text-3)}
     .fo-row__actions{display:flex;flex:none;margin-right:-8px}
     .fo-row--child{padding-left:56px;background:var(--fo-surface-2);min-height:48px}
+    .fo-row--child+.run-analysis{background:var(--fo-surface-2)!important;padding-left:56px!important} /* 063a: Auswertung unter Gruppenzeile bündig */
     .fo-count{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:var(--fo-r-pill);background:var(--fo-surface-2);color:var(--fo-text-2);font:600 var(--fo-fs-micro)/18px var(--fo-font);font-variant-numeric:tabular-nums}
     .fo-chev{color:var(--fo-text-3);transition:transform .15s}
     [aria-expanded="true"] .fo-chev{transform:rotate(180deg)}
@@ -2134,7 +2135,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-04 14:17';
+    const APP_BUILD = '2026-12-04 17:28';
     console.info('Fuelofit Build:', APP_BUILD);
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
@@ -4836,7 +4837,7 @@
               ${linkedGarminLine}
             </div>
             ${kcal > 0 ? kcalEndHtml(kcal) : ''}
-          </div></li>`;
+          </div>${isGarminRunEntry(a) ? runAnalysisHtml(a.garminActivityId) : ''}</li>`;
         };
 
         // Aktivitäten: Typen mit nur einem Eintrag wie bisher, gleiche Typen (≥ 2) als zugeklappte Gruppe
@@ -7715,7 +7716,7 @@
                  <button class="fo-btn fo-btn--danger fo-btn--sm" type="button" onclick="deleteTraining('${e.id}')">Löschen</button>`}
           </div>
         </div>
-        ${isGarminLive && !e.garminHiddenEntry && typ === 'laufen' ? runAnalysisHtml(e.garminActivityId) : ''}
+        ${isGarminRunEntry(e) ? runAnalysisHtml(e.garminActivityId) : ''}
       `}).join('');
       renderGearSection();
       renderTrainingPlan();
@@ -7813,14 +7814,27 @@
       </div>`;
     }
 
+    // Garmin-Lauf mit Auswertung (063a: gleiche Bedingung für Letzte Einträge, Übersicht und Plan)
+    function isGarminRunEntry(e) {
+      return !!(e && e.garminLive && !e.garminHiddenEntry && e.typ === 'laufen');
+    }
+
+    // Tauscht nur die Auswertungs-Blöcke dieses Laufs im DOM aus (alle Ansichten, geteilter Auf-Zustand) -
+    // kein Neuzeichnen der Ansicht, damit Gruppen, Plan-Tage und Scrollposition erhalten bleiben (063a).
+    function refreshRunAnalysisBlocks(id) {
+      document.querySelectorAll('.run-analysis').forEach(el => {
+        if (el.dataset.activityId === id) el.outerHTML = runAnalysisHtml(id);
+      });
+    }
+
     window.toggleRunAnalysis = async function(activityId) {
       const id = String(activityId);
-      if (runAnalysisOpen.has(id)) { runAnalysisOpen.delete(id); renderTrainingHistory(); return; }
+      if (runAnalysisOpen.has(id)) { runAnalysisOpen.delete(id); refreshRunAnalysisBlocks(id); return; }
       runAnalysisOpen.add(id);
       const c = runAnalysisCache.get(id);
-      if (c && (c.status === 'ok' || c.status === 'loading')) { renderTrainingHistory(); return; }
+      if (c && (c.status === 'ok' || c.status === 'loading')) { refreshRunAnalysisBlocks(id); return; }
       runAnalysisCache.set(id, { status: 'loading' });
-      renderTrainingHistory();
+      refreshRunAnalysisBlocks(id);
       try {
         const snap = await getDoc(userRunAnalysisDoc(id));
         runAnalysisCache.set(id, snap.exists() ? { status: 'ok', doc: snap.data() } : { status: 'missing' });
@@ -7828,7 +7842,7 @@
         console.warn('runAnalysis load error:', err);
         runAnalysisCache.set(id, { status: 'error' });
       }
-      renderTrainingHistory();
+      refreshRunAnalysisBlocks(id);
     };
 
     let activityNoteEditId = null;
@@ -11123,6 +11137,22 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     }
     window.renderTrainingPlan = renderTrainingPlan;
 
+    // 063a: je erledigter Plan-Einheit der erfüllende Garmin-Lauf (Map unitId -> Eintrag). Automatisch
+    // zugeordnet: der Eintrag selbst. Lauf-Einheit von Hand abgehakt (source 'plan'): der längste noch nicht
+    // vergebene Garmin-Lauf des Tages. Läufe ohne Plan-Einheit bekommen keine Plan-Zeile.
+    function planUnitRunEntries(result, dayEntries, suggestionMatch) {
+      const map = new Map();
+      const used = new Set(result.map(r => r.entry).concat(suggestionMatch?.entry).filter(Boolean));
+      result.forEach(r => { if (isGarminRunEntry(r.entry)) map.set(r.unit.id, r.entry); });
+      result.forEach(r => {
+        if (r.unit.typ !== 'laufen' || r.via !== 'plan') return;
+        const run = dayEntries.filter(e => !used.has(e) && isGarminRunEntry(e))
+          .sort((a, b) => (b.distanz || 0) - (a.distanz || 0))[0];
+        if (run) { used.add(run); map.set(r.unit.id, run); }
+      });
+      return map;
+    }
+
     function renderPlanWeek(container) {
       const dates = planWeekDates(planWeekOffset);
       const todayStr = planYmd(new Date());
@@ -11176,6 +11206,9 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         const { result, extra, suggestionMatch } = planMatchDay(units, dayEntries, todaySuggestion, ds);
         totalPlanned += result.length;
         totalDone += result.filter(r => r.status !== 'open').length;
+
+        // 063a: Lauf-Auswertung unter der erledigten Lauf-Einheit - zum Garmin-Lauf, der sie erfüllt
+        const planRuns = planUnitRunEntries(result, dayEntries, suggestionMatch);
 
         let rows = '';
         result.forEach(({ unit: u, entry: e, via, status: matchStatus, cmp }) => {
@@ -11256,7 +11289,12 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
               ${status}
             </div>
           </div>`;
-          if (hasSuggestion) rows += planSuggestionRowHtml(ds, todaySuggestion, suggestionMatch);
+          const run = planRuns.get(u.id);
+          if (run) rows += runAnalysisHtml(run.garminActivityId);
+          if (hasSuggestion) {
+            rows += planSuggestionRowHtml(ds, todaySuggestion, suggestionMatch);
+            if (isGarminRunEntry(suggestionMatch?.entry)) rows += runAnalysisHtml(suggestionMatch.entry.garminActivityId);
+          }
         });
 
         extra.forEach(e => {

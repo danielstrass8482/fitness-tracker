@@ -2134,7 +2134,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-04 14:03';
+    const APP_BUILD = '2026-12-04 14:17';
     console.info('Fuelofit Build:', APP_BUILD);
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
@@ -7706,7 +7706,6 @@
             <div class="fo-row__sub">${e.datum}${e.notiz ? ' · ' + escHtml(e.notiz) : ''}</div>
             ${isGarminLive && !e.garminHiddenEntry && typ === 'laufen' ? gearSelectHtml(e.garminActivityId) : ''}
             ${isGarminLive && !e.garminHiddenEntry ? activityNoteLineHtml(e.garminActivityId) : ''}
-            ${isGarminLive && !e.garminHiddenEntry && typ === 'laufen' ? runAnalysisHtml(e.garminActivityId) : ''}
             ${zirkelOpen ? historyZirkelRoundsHtml(e) + historyZirkelGarminHtml(e) : ''}
           </div>
           <div class="fo-row__actions" onclick="event.stopPropagation()">
@@ -7716,6 +7715,7 @@
                  <button class="fo-btn fo-btn--danger fo-btn--sm" type="button" onclick="deleteTraining('${e.id}')">Löschen</button>`}
           </div>
         </div>
+        ${isGarminLive && !e.garminHiddenEntry && typ === 'laufen' ? runAnalysisHtml(e.garminActivityId) : ''}
       `}).join('');
       renderGearSection();
       renderTrainingPlan();
@@ -7806,7 +7806,8 @@
         else if (c.status === 'error') body = '<div class="fo-help">Auswertung konnte nicht geladen werden.</div>';
         else body = runAnalysisBodyHtml(c.doc);
       }
-      return `<div class="run-analysis" data-activity-id="${escHtml(id)}" style="margin-top:4px;font-size:13px;">
+      // Volle Breite unter der Zeile (nicht in fo-row__main neben den Buttons - bei 360 px sonst ~160 px schmal)
+      return `<div class="run-analysis" data-activity-id="${escHtml(id)}" style="padding:0 var(--fo-s3) 10px;margin-top:-6px;font-size:13px;background:var(--fo-surface);">
         <div class="run-analysis-toggle" role="button" tabindex="0" aria-expanded="${open}" style="cursor:pointer;color:var(--fo-primary);font-weight:600;padding:2px 0;" onclick="event.stopPropagation();toggleRunAnalysis('${escHtml(id)}')">Auswertung ${open ? '▾' : '▸'}</div>
         ${open ? `<div class="run-analysis-body" style="padding:4px 0 2px;">${body}</div>` : ''}
       </div>`;

@@ -2134,7 +2134,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-04 13:36';
+    const APP_BUILD = '2026-12-04 14:03';
     console.info('Fuelofit Build:', APP_BUILD);
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
@@ -2255,6 +2255,7 @@
     const userGearCol = () => collection(db, 'users', userId, 'gear'); // Ausrüstung (028b), nur von der App geschrieben
     const userGearAssignCol = () => collection(db, 'users', userId, 'gearAssignments'); // Lauf -> Schuh (028b), Doc-ID = Garmin-activityId
     const userActivityNotesCol = () => collection(db, 'users', userId, 'activityNotes'); // 042: Notiz + Sensor-Vermerk je Garmin-Aktivität, Doc-ID = Garmin-activityId, nur von der App geschrieben
+    const userRunAnalysisDoc = id => doc(db, 'users', userId, 'runAnalysis', String(id)); // 063: Lauf-Auswertung je Garmin-activityId, nur von ingestGarmin (VPS) geschrieben, App liest nur - einzeln beim Aufklappen
     const userCiqStepsDoc = date => doc(db, 'users', userId, 'ciqSteps', date); // von ingestCiqSteps (Cloud Function) befüllt, nur gelesen - nur das Tagesdokument, nie die samples-Subcollection (R6)
 
     // Heutiges Datum im Europe/Berlin-Kalender (YYYY-MM-DD). toISOString() wäre UTC und liefert
@@ -7705,6 +7706,7 @@
             <div class="fo-row__sub">${e.datum}${e.notiz ? ' · ' + escHtml(e.notiz) : ''}</div>
             ${isGarminLive && !e.garminHiddenEntry && typ === 'laufen' ? gearSelectHtml(e.garminActivityId) : ''}
             ${isGarminLive && !e.garminHiddenEntry ? activityNoteLineHtml(e.garminActivityId) : ''}
+            ${isGarminLive && !e.garminHiddenEntry && typ === 'laufen' ? runAnalysisHtml(e.garminActivityId) : ''}
             ${zirkelOpen ? historyZirkelRoundsHtml(e) + historyZirkelGarminHtml(e) : ''}
           </div>
           <div class="fo-row__actions" onclick="event.stopPropagation()">
@@ -7730,6 +7732,103 @@
       if (!flags && !text) return '';
       return `<div class="fo-row__sub fo-row__sub--wrap activity-note-line" data-activity-id="${escHtml(String(activityId))}" style="color:var(--fo-text-3);">${foIcon('edit', 'fo-i--sm')} ${flags ? `<span style="font-weight:600;">${escHtml(flags)}</span>` : ''}${flags && text ? ' – ' : ''}${escHtml(text)}</div>`;
     }
+
+    // ── Lauf-Auswertung (063) ────────────────────────────────────────────────
+    // users/{uid}/runAnalysis/{activityId} schreibt der VPS (FIT-Sync -> ingestGarmin), deterministisch, keine KI,
+    // keine GPS-Daten. Zugeklappt kein Firestore-Read; beim ersten Aufklappen genau ein getDoc je Lauf (Cache im
+    // Speicher). Nur Anzeige - Kalorien/Plan unberührt. Sätze nach festen Regeln (runAnalysisSaetze).
+    const runAnalysisOpen = new Set();      // activityId (String), aufgeklappt
+    const runAnalysisCache = new Map();     // activityId -> { status: 'loading'|'ok'|'missing'|'error', doc }
+    const raPace = s => (s === null || s === undefined || !isFinite(s)) ? '–' : `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
+    const raDur = s => { if (s === null || s === undefined) return '–'; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+    const raDate = d => { const [y, m, t] = String(d || '').split('-'); return t ? `${t}.${m}.` : ''; };
+    const raHm = (a, b) => (a === null || a === undefined) ? '–' : `+${fmt(a)}/−${fmt(b)}`;
+    const raSigned = (n, dec = 1) => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmt(Math.abs(n), dec);
+
+    function runAnalysisSaetze(a) {
+      const out = [];
+      const v = a.vergleich;
+      if (v && v.effizienzDiffPct !== null && v.effizienzDiffPct !== undefined && v.effizienzAnzahl > 0) {
+        const n = v.effizienzAnzahl, d = v.effizienzDiffPct, ref = n === 1 ? 'des letzten Laufs' : `der letzten ${n} Läufe`;
+        out.push(Math.abs(d) < 1 ? `Effizienz wie Ø ${ref} auf dieser Runde (${raSigned(d)} %).`
+          : `Effizienz ${fmt(Math.abs(d), 1)} % ${d > 0 ? 'besser' : 'schlechter'} als Ø ${ref} auf dieser Runde.`);
+      } else if (v && v.rangPace) {
+        out.push(`Pace: Platz ${v.rangPace} von ${v.rangVon} auf dieser Runde (${v.rangVon - 1 === 1 ? 'letzter Lauf' : `letzte ${v.rangVon - 1} Läufe`} + heute).`);
+      }
+      if (!a.hfVerwertbar) {
+        out.push('Puls vom Handgelenk – HF-Werte, Effizienz und Drift nicht ausgewertet.');
+      } else if (a.drift && a.drift.pct !== null && a.drift.pct !== undefined) {
+        const p = a.drift.pct;
+        let s = p < 3 ? `Puls blieb stabil (HF-Drift ${raSigned(p)} %, ohne km 1)` : p < 5 ? `Leichte HF-Drift (${raSigned(p)} %, ohne km 1)` : `Deutliche HF-Drift (${raSigned(p)} %, ohne km 1)`;
+        const h1 = a.drift.h1, h2 = a.drift.h2;
+        if (h1 && h2 && h1.hmAuf !== null && h2.hmAuf !== null && Math.abs(h2.hmAuf - h1.hmAuf) >= 20) {
+          s += ` – 2. Hälfte mit ${fmt(Math.abs(h2.hmAuf - h1.hmAuf))} m ${h2.hmAuf > h1.hmAuf ? 'mehr' : 'weniger'} Anstieg`;
+        }
+        out.push(s + '.');
+      }
+      return out.slice(0, 2);
+    }
+
+    function runAnalysisBodyHtml(a) {
+      const th = 'style="text-align:right;padding:2px 4px;font-weight:600;color:var(--fo-text-3);"';
+      const td = 'style="text-align:right;padding:2px 4px;"';
+      const kv = [
+        `${fmt((a.distanzM || 0) / 1000, 2)} km · ${raDur(a.timerSek)} · ${raPace(a.paceSekKm)} /km`,
+        a.hfVerwertbar ? `Ø-HF ${fmt(a.hfAvg)} · max ${fmt(a.hfMax)} (Brustgurt)` : `HF: ${a.hfQuelle === 'handgelenk' ? 'Handgelenk, nicht ausgewertet' : 'keine Daten'}`,
+        [a.kadenzAvg ? `Kadenz ${fmt(a.kadenzAvg)}` : '', a.indoor ? 'Laufband' : (a.hmAuf !== null ? `Hm ${raHm(a.hmAuf, a.hmAb)}` : '')].filter(Boolean).join(' · '),
+        a.effizienz !== null ? `Effizienz ${fmt(a.effizienz, 3)} m/min je Schlag${a.drift && a.drift.pct !== null ? ` · HF-Drift ${raSigned(a.drift.pct)} %` : ''}` : '',
+        `Pausen ${fmt(a.pausen)}${a.pausen ? ` (${raDur(a.pausenSek)})` : ''} · Gehphasen ${a.gehPhasen === null || a.gehPhasen === undefined ? '–' : fmt(a.gehPhasen)}`,
+      ].filter(Boolean).map(t => `<div>${escHtml(t)}</div>`).join('');
+      const d = a.drift;
+      const half = (lbl, h) => h ? `<tr><td style="padding:2px 4px;">${lbl}</td><td ${td}>${raPace(h.paceSekKm)}</td><td ${td}>${h.hf === null ? '–' : fmt(h.hf)}</td><td ${td}>${a.indoor ? '–' : raHm(h.hmAuf, h.hmAb)}</td></tr>` : '';
+      const driftTbl = d ? `<div style="margin-top:6px;font-weight:600;">Hälften (ohne km 1)</div>
+        <table class="ra-drift" style="border-collapse:collapse;font-size:12px;width:100%;"><tr><th style="text-align:left;padding:2px 4px;"></th><th ${th}>Pace</th><th ${th}>Ø-HF</th><th ${th}>Hm</th></tr>${half('1. Hälfte', d.h1)}${half('2. Hälfte', d.h2)}</table>` : '';
+      const kmRows = (a.km || []).map(k => `<tr><td style="padding:2px 4px;">${k.rest ? fmt(k.distM / 1000, 2) : k.nr}</td><td ${td}>${raPace(k.paceSekKm)}</td><td ${td}>${k.hf === null ? '–' : fmt(k.hf)}</td><td ${td}>${a.indoor ? '–' : raHm(k.hmAuf, k.hmAb)}</td></tr>`).join('');
+      const kmTbl = kmRows ? `<div style="margin-top:6px;font-weight:600;">Kilometer</div>
+        <table class="ra-km" style="border-collapse:collapse;font-size:12px;width:100%;"><tr><th style="text-align:left;padding:2px 4px;">km</th><th ${th}>Pace</th><th ${th}>Ø-HF</th><th ${th}>Hm</th></tr>${kmRows}</table>` : '';
+      const v = a.vergleich;
+      const vRows = v ? v.laeufe.map(l => `<tr><td style="padding:2px 4px;">${raDate(l.datum)}</td><td ${td}>${raDur(l.timerSek)}</td><td ${td}>${raPace(l.paceSekKm)}</td><td ${td}>${l.hf === null ? '–' : fmt(l.hf)}</td><td ${td}>${l.effizienz === null ? '–' : fmt(l.effizienz, 3)}</td></tr>`).join('') : '';
+      const vTbl = v ? `<div style="margin-top:6px;font-weight:600;">Gleiche Runde – letzte ${v.laeufe.length}${v.rangPace ? ` · Pace-Platz ${v.rangPace} von ${v.rangVon}` : ''}</div>
+        <table class="ra-vergleich" style="border-collapse:collapse;font-size:12px;width:100%;"><tr><th style="text-align:left;padding:2px 4px;">Datum</th><th ${th}>Zeit</th><th ${th}>Pace</th><th ${th}>Ø-HF</th><th ${th}>Eff.</th></tr>
+        <tr style="font-weight:600;"><td style="padding:2px 4px;">heute</td><td ${td}>${raDur(a.timerSek)}</td><td ${td}>${raPace(a.paceSekKm)}</td><td ${td}>${a.hfAvg === null ? '–' : fmt(a.hfAvg)}</td><td ${td}>${a.effizienz === null ? '–' : fmt(a.effizienz, 3)}</td></tr>${vRows}</table>` : '';
+      const saetze = runAnalysisSaetze(a).map(t => `<div class="ra-satz">${escHtml(t)}</div>`).join('');
+      return `${saetze ? `<div style="margin-bottom:6px;color:var(--fo-text);">${saetze}</div>` : ''}<div style="color:var(--fo-text);">${kv}</div>${driftTbl}${kmTbl}${vTbl}`;
+    }
+
+    function runAnalysisHtml(activityId) {
+      const id = String(activityId);
+      const open = runAnalysisOpen.has(id);
+      const c = runAnalysisCache.get(id);
+      let body = '';
+      if (open) {
+        if (!c || c.status === 'loading') body = '<div class="fo-help">Lädt …</div>';
+        else if (c.status === 'missing') body = '<div class="fo-help">Auswertung folgt nach dem Garmin-Abgleich</div>';
+        else if (c.status === 'error') body = '<div class="fo-help">Auswertung konnte nicht geladen werden.</div>';
+        else body = runAnalysisBodyHtml(c.doc);
+      }
+      return `<div class="run-analysis" data-activity-id="${escHtml(id)}" style="margin-top:4px;font-size:13px;">
+        <div class="run-analysis-toggle" role="button" tabindex="0" aria-expanded="${open}" style="cursor:pointer;color:var(--fo-primary);font-weight:600;padding:2px 0;" onclick="event.stopPropagation();toggleRunAnalysis('${escHtml(id)}')">Auswertung ${open ? '▾' : '▸'}</div>
+        ${open ? `<div class="run-analysis-body" style="padding:4px 0 2px;">${body}</div>` : ''}
+      </div>`;
+    }
+
+    window.toggleRunAnalysis = async function(activityId) {
+      const id = String(activityId);
+      if (runAnalysisOpen.has(id)) { runAnalysisOpen.delete(id); renderTrainingHistory(); return; }
+      runAnalysisOpen.add(id);
+      const c = runAnalysisCache.get(id);
+      if (c && (c.status === 'ok' || c.status === 'loading')) { renderTrainingHistory(); return; }
+      runAnalysisCache.set(id, { status: 'loading' });
+      renderTrainingHistory();
+      try {
+        const snap = await getDoc(userRunAnalysisDoc(id));
+        runAnalysisCache.set(id, snap.exists() ? { status: 'ok', doc: snap.data() } : { status: 'missing' });
+      } catch (err) {
+        console.warn('runAnalysis load error:', err);
+        runAnalysisCache.set(id, { status: 'error' });
+      }
+      renderTrainingHistory();
+    };
 
     let activityNoteEditId = null;
     window.openActivityNote = function(activityId) {

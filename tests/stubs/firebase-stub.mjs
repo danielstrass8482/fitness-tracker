@@ -112,6 +112,7 @@ export async function getDoc(ref) {
   if ((window.__TEST_FAIL_PATHS__ || []).includes(ref.path)) {
     throw new Error('getDoc gestubbt als fehlgeschlagen (__TEST_FAIL_PATHS__): ' + ref.path);
   }
+  (window.__TEST_DOC_READS__ = window.__TEST_DOC_READS__ || []).push(ref.path); // 063: Einzel-Reads protokollieren
   const store = ensureStore();
   const segs = ref.path.split('/');
   const id = segs.pop();

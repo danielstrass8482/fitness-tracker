@@ -61,6 +61,7 @@ leere Collections)
 | `gear` (028b, 21.11.2026, neu/additiv) | `gear_{ms}` | 0 | – | – | Bewegung (Ausrüstung) |
 | `gearAssignments` (028b, 21.11.2026, neu/additiv) | `{activityId}` | 0 | – | – | Bewegung (Zuordnung Lauf → Schuh) |
 | `activityNotes` (042, 24.11.2026, neu/additiv) | `{activityId}` | 1 | – | – | Bewegung (Notiz + Sensor-Vermerk je Garmin-Aktivität) |
+| `runAnalysis` (063, 04.12.2026, neu/additiv) | `{activityId}` | 15 (Backfill ab 22.10.2026) | – | ~2,8 KB/Dok. | Bewegung (Lauf-Auswertung, nur Server schreibt) |
 | `data` | – | 0 | – | – | toter Code (`userCol()`, kein Aufruf) |
 
 Rekursive Suche nach Subcollections: `listCollectionIds` auf allen Dokumenten der kleinen Collections
@@ -380,6 +381,20 @@ sind also wie jedes Feld indiziert. Es gibt keine Index-Ausnahmen für sie.
   ("Letzte Einträge" → Button „Notiz“ an jeder Garmin-Zeile, `saveActivityNote`, `set()` ohne merge). Eigene
   Collection aus demselben Grund wie `gearAssignments` (Ingest überschreibt `garminActivities`). Nur für Auswertungen
   (Connector-Flags `hf_verwertbar`/`laufdynamik_verwertbar`), Kalorien-/Zielberechnung ignoriert das Dokument.
+- `runAnalysis/{activityId}` (063) = kompakte, deterministische Lauf-Auswertung (keine KI) je Garmin-Lauf
+  (`activityId` = `garminActivities`-ID = `garmin_<id>` des App-Eintrags). Geschrieben NUR vom VPS
+  (`vps/garmin/run_analysis.py` nach dem FIT-Sync, über `ingestGarmin {runAnalyses}`, strikte Feld-Whitelist);
+  Firestore-Regel: Client nur lesen. App liest ein Dokument beim Aufklappen von „Auswertung“ (ein `getDoc`).
+  Felder: `v` (1), `activityId`, `datum`, `startLocal` (lokal, ohne Zone), `indoor`, `distanzM`, `timerSek`,
+  `gesamtSek`, `bewegtSek` (Sek. mit ≥ 1 m/s), `paceSekKm` (Timerzeit), `hfQuelle` (brustgurt/handgelenk/null),
+  `hfVerwertbar` (nur Brustgurt), `hfAvg`, `hfMax`, `kadenzAvg`, `hmAuf`, `hmAb`, `effizienz` (m/min ÷ Ø-HF),
+  `drift` `{pct (Pa:HR, ohne km 1), h1/h2 {distM, sek, paceSekKm, hf, hmAuf, hmAb}}`, `gehPhasen` (< 1,667 m/s
+  länger als 30 s), `pausen`, `pausenSek` (gesamt − Timer), `kmQuelle` (runden = Auto-Laps / datensaetze bei
+  manuellen Runden), `km[] {nr, distM, sek, paceSekKm, hf, hmAuf, hmAb, rest}`, `vergleich` `{streckeId,
+  laeufe[≤5] {datum, distM, timerSek, paceSekKm, hf, effizienz}, rangPace, rangVon, paceDiffSek,
+  effizienzDiffPct, effizienzAnzahl}` (letzte 5 Läufe gleicher `strecke_id` vor diesem Lauf, ganze FIT-Historie;
+  null bei Laufband/ohne Strecke), `updatedAt` (Server, nur bei inhaltlicher Änderung). Fehlende Werte = null.
+  Keine Koordinaten/GPS. Nicht nach Postgres exportiert (stammt aus Postgres).
 - `stravaAthletes/{id}.userId` → `{uid}`. `oura_tokens/{uid}` ↔ `users/{uid}`.
 - Tagesschlüssel `YYYY-MM-DD` verbinden `garminDaily`, `ciqSteps`, `oura_daily`, `dailyCheck` mit
   `entries.datum`/`logEntries.date`. `garminActivities.startLocal` ordnet über das Datum zu.
@@ -666,6 +681,7 @@ Wiederaufbau: `analytics/README.md`.
 | `gear` (028b) | `users/{uid}/` | – | nur full |
 | `gearAssignments` (028b) | `users/{uid}/` | – | nur full |
 | `activityNotes` (042) | `users/{uid}/` | – | nur full (sync.py: in jedem Lauf, ALWAYS_FULL) |
+| `runAnalysis` (063) | `users/{uid}/` | – | nicht exportiert (abgeleitet aus `raw.garmin_fit_*`) |
 | `foods` | Top-Level | – | nur full |
 | `recipes` | `users/{uid}/` | – | nur full |
 | `weeklyStats` | `users/{uid}/` | – | nur full |

@@ -9071,21 +9071,22 @@
       </div>`;
     }
 
-    // Kompakte, aggregierte Datenbasis für den Tagescheck-Call – keine Rohdumps (siehe Bericht A.2).
-    function buildDailyCheckPayload(todayStr) {
-      const yesterday = dailyCheckShiftDate(todayStr, -1);
-      const lastNightRaw = ouraDaily[todayStr] || null;
+    // 066c (K3): buildDailyCheckPayload in benannte Teilschritte zerlegt (reines Refactoring, Payload identisch).
+    const dailyCheckSecToH = v => v == null ? null : Math.round(v / 36) / 100;
+    // ISO mit Offset ("2026-12-03T23:12:00+01:00") -> lokale Wanduhrzeit des Rings (Teil nach T, HH:MM)
+    const dailyCheckBedtimeHHMM = v => (typeof v === 'string' && /T\d\d:\d\d/.test(v)) ? v.slice(v.indexOf('T') + 1, v.indexOf('T') + 6) : null;
 
-      // Plausibilitäts-Filter (Bugreport 2026-10-21): eine sehr kurze Dauer OHNE Schlaf-Score ist mit
-      // hoher Wahrscheinlichkeit ein noch unvollständig synchronisiertes/in Bearbeitung befindliches
-      // Fragment (siehe "0:14h"-Bug), keine echte kurze Nacht. Score vorhanden = Oura hat die Nacht
-      // final verarbeitet, dann zählt auch ein kurzer Wert als real.
-      const lastNightDurationImplausible = !!lastNightRaw && lastNightRaw.sleepScore == null &&
+    // Plausibilitäts-Filter (Bugreport 2026-10-21): eine sehr kurze Dauer OHNE Schlaf-Score ist mit
+    // hoher Wahrscheinlichkeit ein noch unvollständig synchronisiertes/in Bearbeitung befindliches
+    // Fragment (siehe "0:14h"-Bug), keine echte kurze Nacht. Score vorhanden = Oura hat die Nacht
+    // final verarbeitet, dann zählt auch ein kurzer Wert als real.
+    function dailyCheckSleepFragment(lastNightRaw) {
+      return !!lastNightRaw && lastNightRaw.sleepScore == null &&
         lastNightRaw.sleepDurationSec != null && lastNightRaw.sleepDurationSec < 3 * 3600;
+    }
 
-      const secToH = v => v == null ? null : Math.round(v / 36) / 100;
-      // ISO mit Offset ("2026-12-03T23:12:00+01:00") -> lokale Wanduhrzeit des Rings (Teil nach T, HH:MM)
-      const bedtimeHHMM = v => (typeof v === 'string' && /T\d\d:\d\d/.test(v)) ? v.slice(v.indexOf('T') + 1, v.indexOf('T') + 6) : null;
+    function dailyCheckLastNight(lastNightRaw, lastNightDurationImplausible) {
+      const secToH = dailyCheckSecToH, bedtimeHHMM = dailyCheckBedtimeHHMM;
       const lastNight = lastNightRaw ? {
         schlafdauer_std: (!lastNightDurationImplausible && lastNightRaw.sleepDurationSec != null) ? Math.round(lastNightRaw.sleepDurationSec / 36) / 100 : null,
         schlaf_score: lastNightRaw.sleepScore ?? null,
@@ -9108,7 +9109,10 @@
         ['tiefschlaf_std', 'remschlaf_std', 'leichtschlaf_std', 'wachzeit_min', 'schlaf_effizienz_prozent', 'einschlafzeit_min', 'bettzeit_beginn', 'atemfrequenz_pro_min']
           .forEach(k => { lastNight[k] = null; });
       }
+      return lastNight;
+    }
 
+    function dailyCheckBaselines(lastNightRaw, yesterday, lastNightDurationImplausible) {
       const baselineField = (field, dec) => {
         const b14 = ouraWindowAvg(field, 14, yesterday);
         const b28 = ouraWindowAvg(field, 28, yesterday);
@@ -9135,47 +9139,32 @@
         atemfrequenz: baselineField('respiratoryRate', 1)
       };
       if (lastNightDurationImplausible) baselines.atemfrequenz.abweichung_heute = null;
+      return baselines;
+    }
 
-      const illness = detectIllnessSignals(todayStr);
-      const alcoholRecent = getAlcoholEntries(dailyCheckShiftDate(todayStr, -3), todayStr);
-      const alcoholPattern = getAlcoholHistoricalPattern();
-
-      // Wie Übersicht/Plan über getEffectiveTrainingEntries (012b): Garmin-Live-Aktivitäten statt der
-      // passenden gfit-Dubletten; "abgedeckte" Garmin-Kraft (covered, zählt 0 ins Ziel) wie in der
-      // Trainingsliste nicht als eigene Einheit, die abhakende Plan-Einzelübung steht schon drin.
-      const trainingHistory = getEffectiveTrainingEntries()
-        .filter(e => e.typ !== 'tageslog' && e.typ !== 'phonesteps' && !e.covered && e.datum >= dailyCheckShiftDate(todayStr, -7) && e.datum < todayStr)
-        .sort((a, b) => a.datum.localeCompare(b.datum))
-        .map(e => ({
-          datum: e.datum, typ: e.typ, dauer: e.zeit || null,
-          distanz_km: e.distanz > 0 ? e.distanz : null,
-          kcal: Math.round(activityKcalForGoal(e) || e.act_kcal_calc || e.kalorien || 0) || null,
-          garmin_name: e.notiz || null,
-          schritte: (e.schritte || 0) > 0 ? e.schritte : null
-        }));
-
-      // 062: heute bereits erfasste Einheiten (gleiche Abbildung/Filter wie training_letzte_7_tage) + Uhrzeit
-      const mapTraining = e => ({
+    // 062: Abbildung einer erfassten Einheit für training_letzte_7_tage / heute_erfasst
+    function dailyCheckMapTraining(e) {
+      return {
         datum: e.datum, typ: e.typ, dauer: e.zeit || null,
         distanz_km: e.distanz > 0 ? e.distanz : null,
         kcal: Math.round(activityKcalForGoal(e) || e.act_kcal_calc || e.kalorien || 0) || null,
         garmin_name: e.notiz || null,
         schritte: (e.schritte || 0) > 0 ? e.schritte : null
-      });
-      const todayEntries = getEffectiveTrainingEntries()
-        .filter(e => e.typ !== 'tageslog' && e.typ !== 'phonesteps' && !e.covered && e.datum === todayStr);
-      const heuteErfasst = todayEntries.map(e => {
-        const t = /^\d\d:\d\d/.test(e.garminTime || '') ? e.garminTime.slice(0, 5) : null;
-        return { ...mapTraining(e), startzeit: t };
-      });
-      const uhrzeitJetzt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
-      // erledigt: wie plannedOpenUnitsKcal (gleiche planUnitId oder gleicher typ)
-      const planToday = dailyCheckPlanUnitsForDay(todayStr).map(u => ({
-        ...dailyCheckPlanUnitSummary(u),
-        erledigt: u.typ === 'ruhetag' ? false : todayEntries.some(e => (e.planUnitId && e.planUnitId === u.id) || e.typ === u.typ)
-      }));
+      };
+    }
 
-      // 062: einfache Belastungs-Kennzahl (Aktivitäts-kcal, activityKcalForGoal), NICHT Garmin-Load
+    // Wie Übersicht/Plan über getEffectiveTrainingEntries (012b): Garmin-Live-Aktivitäten statt der
+    // passenden gfit-Dubletten; "abgedeckte" Garmin-Kraft (covered, zählt 0 ins Ziel) wie in der
+    // Trainingsliste nicht als eigene Einheit, die abhakende Plan-Einzelübung steht schon drin.
+    function dailyCheckTrainingHistory(todayStr) {
+      return getEffectiveTrainingEntries()
+        .filter(e => e.typ !== 'tageslog' && e.typ !== 'phonesteps' && !e.covered && e.datum >= dailyCheckShiftDate(todayStr, -7) && e.datum < todayStr)
+        .sort((a, b) => a.datum.localeCompare(b.datum))
+        .map(dailyCheckMapTraining);
+    }
+
+    // 062: einfache Belastungs-Kennzahl (Aktivitäts-kcal, activityKcalForGoal), NICHT Garmin-Load
+    function dailyCheckLoad(todayStr) {
       const loadKcalRange = (fromOff, toOff) => {
         const from = dailyCheckShiftDate(todayStr, fromOff), to = dailyCheckShiftDate(todayStr, toOff);
         return getEffectiveTrainingEntries()
@@ -9184,14 +9173,15 @@
       };
       const load7 = Math.round(loadKcalRange(-7, -1));
       const load28Weekly = Math.round(loadKcalRange(-28, -1) / 4);
-      const belastung = {
+      return {
         aktivitaets_kcal_letzte_7_tage: load7,
         aktivitaets_kcal_wochenschnitt_28_tage: load28Weekly,
         verhaeltnis_7_zu_28: load28Weekly > 0 ? Math.round(load7 / load28Weekly * 100) / 100 : null,
         hinweis: 'Einfaches Verhältnis der Aktivitäts-kcal (letzte 7 Tage ohne heute / Wochenschnitt der letzten 28 Tage ohne heute), KEINE Garmin-Trainingsbelastung. Nur als Kontext.'
       };
-      const planTomorrow = dailyCheckPlanUnitsForDay(dailyCheckShiftDate(todayStr, 1)).map(dailyCheckPlanUnitSummary);
+    }
 
+    function dailyCheckNutritionHistory(todayStr) {
       const nutritionHistory = [];
       for (let i = 1; i <= 3; i++) {
         const d = dailyCheckShiftDate(todayStr, -i);
@@ -9207,20 +9197,83 @@
           protein_ziel_g: mg.protein, kohlenhydrate_ziel_g: mg.carbs, fett_ziel_g: mg.fat
         });
       }
-      const todayGoalObj = window.calcHistoricalKcalGoal(todayStr) || { base: 0, activity: 0, daily: 0, total: 0 };
+      return nutritionHistory;
+    }
 
+    function dailyCheckStepsHistory(todayStr) {
       const stepsHistory = [];
       for (let i = 1; i <= 7; i++) {
         const d = dailyCheckShiftDate(todayStr, -i);
         const steps = getDisplaySchritteForDate(d);
         if (steps != null) stepsHistory.push({ datum: d, schritte: steps });
       }
+      return stepsHistory;
+    }
 
-      // Aktuell pausierte Übungen (Teil 3, "Übung pausieren bis") – das Modell darf sie nicht
-      // vorschlagen (siehe System-Prompt); validateDailyCheckResult filtert zusätzlich serverseitig.
-      const pausedExercises = Object.entries(exerciseSettings)
+    function dailyCheckMacroGoalsBlock(todayStr) {
+      const m = calcMacroGoals(todayStr);
+      return {
+        protein_g: m.protein, fett_g: m.fat, kohlenhydrate_g: m.carbs, protein_untergrenze_aktiv: m.proteinFloorApplied,
+        hinweis: m.model === MACRO_MODEL_040A
+          ? 'Ist-Makroziele (Hybridmodell ' + MACRO_MODEL_040A + ') aus dem Ist-Kalorienziel (kalorienziel_ist): Protein ' + MACRO_PROTEIN_FIXED_G + ' g fix, mindestens ' + MACRO_PROTEIN_MIN_G_PER_KG + ' g/kg; Fett ' + Math.round(MACRO_BASE_FAT_SHARE * 100) + ' % von Basis + Schritte (basis_kcal + schritte_kcal_gemessen) plus ' + Math.round(MACRO_ACTIVITY_FAT_SHARE * 100) + ' % der Aktivitäts-kcal; Kohlenhydrate = Rest.'
+          : 'Ist-Makroziele (Hybridmodell ' + MACRO_MODEL + ') aus dem Ist-Kalorienziel (kalorienziel_ist): Protein ' + MACRO_PROTEIN_FIXED_G + ' g fix, mindestens ' + MACRO_PROTEIN_MIN_G_PER_KG + ' g/kg; Fett ' + Math.round(MACRO_BASE_FAT_SHARE * 100) + ' % von basis_kcal plus ' + Math.round(MACRO_EXTRA_FAT_SHARE_064 * 100) + ' % von (schritte_kcal_gemessen + aktivitaet_erfasst_kcal), Fett ist ein Richtwert; Kohlenhydrate = Rest und ein MINDESTZIEL (mindestens kohlenhydrate_g, mehr ist in Ordnung).'
+      };
+    }
+
+    function dailyCheckMacroForecastBlock(todayStr) {
+      const m = calcMacroGoals(todayStr);
+      const fc = m.forecast;
+      if (!fc) return { aktiv: false, hinweis: 'Keine offene geplante Einheit heute – Makro-Prognose = Ist-Makroziele.' };
+      return {
+        aktiv: true, kohlenhydrate_g: fc.carbs, fett_g: fc.fat, protein_g: fc.protein,
+        zusatz_kcal_geplant: fc.zusatzKcal,
+        geplante_einheiten: fc.geplant.map(g => ({ typ: g.typ, distanz_km: g.distanz_km, dauer_min: g.dauer_min, kcal: g.kcal })),
+        hinweis: 'PROGNOSE nur für die Makros: Ist-Makroziele + Zusatz-kcal der geplanten, noch nicht erfassten Einheiten, verteilt nach demselben Hybridmodell (Zusatz-kcal zählen als Aktivität: ' + Math.round((m.model === MACRO_MODEL_040A ? MACRO_ACTIVITY_FAT_SHARE : MACRO_EXTRA_FAT_SHARE_064) * 100) + ' % Fett, Rest Kohlenhydrate). Kohlenhydrate sind ein Mindestziel. Keine Schritt-Annahme.'
+      };
+    }
+
+    // Aktuell pausierte Übungen (Teil 3, "Übung pausieren bis") – das Modell darf sie nicht
+    // vorschlagen (siehe System-Prompt); validateDailyCheckResult filtert zusätzlich serverseitig.
+    function dailyCheckPausedExercises(todayStr) {
+      return Object.entries(exerciseSettings)
         .filter(([, s]) => s?.pausedUntil && todayStr <= s.pausedUntil)
         .map(([typ, s]) => ({ typ, label: planTypLabel(typ), pausiert_bis: s.pausedUntil }));
+    }
+
+    // Kompakte, aggregierte Datenbasis für den Tagescheck-Call – keine Rohdumps (siehe Bericht A.2).
+    function buildDailyCheckPayload(todayStr) {
+      const yesterday = dailyCheckShiftDate(todayStr, -1);
+      const lastNightRaw = ouraDaily[todayStr] || null;
+      const lastNightDurationImplausible = dailyCheckSleepFragment(lastNightRaw);
+      const lastNight = dailyCheckLastNight(lastNightRaw, lastNightDurationImplausible);
+      const baselines = dailyCheckBaselines(lastNightRaw, yesterday, lastNightDurationImplausible);
+
+      const illness = detectIllnessSignals(todayStr);
+      const alcoholRecent = getAlcoholEntries(dailyCheckShiftDate(todayStr, -3), todayStr);
+      const alcoholPattern = getAlcoholHistoricalPattern();
+
+      const trainingHistory = dailyCheckTrainingHistory(todayStr);
+
+      // 062: heute bereits erfasste Einheiten (gleiche Abbildung/Filter wie training_letzte_7_tage) + Uhrzeit
+      const todayEntries = getEffectiveTrainingEntries()
+        .filter(e => e.typ !== 'tageslog' && e.typ !== 'phonesteps' && !e.covered && e.datum === todayStr);
+      const heuteErfasst = todayEntries.map(e => {
+        const t = /^\d\d:\d\d/.test(e.garminTime || '') ? e.garminTime.slice(0, 5) : null;
+        return { ...dailyCheckMapTraining(e), startzeit: t };
+      });
+      const uhrzeitJetzt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+      // erledigt: wie plannedOpenUnitsKcal (gleiche planUnitId oder gleicher typ)
+      const planToday = dailyCheckPlanUnitsForDay(todayStr).map(u => ({
+        ...dailyCheckPlanUnitSummary(u),
+        erledigt: u.typ === 'ruhetag' ? false : todayEntries.some(e => (e.planUnitId && e.planUnitId === u.id) || e.typ === u.typ)
+      }));
+
+      const belastung = dailyCheckLoad(todayStr);
+      const planTomorrow = dailyCheckPlanUnitsForDay(dailyCheckShiftDate(todayStr, 1)).map(dailyCheckPlanUnitSummary);
+      const nutritionHistory = dailyCheckNutritionHistory(todayStr);
+      const todayGoalObj = window.calcHistoricalKcalGoal(todayStr) || { base: 0, activity: 0, daily: 0, total: 0 };
+      const stepsHistory = dailyCheckStepsHistory(todayStr);
+      const pausedExercises = dailyCheckPausedExercises(todayStr);
 
       // Subjektiver Status (Teil 2.1) – "fit"/null = kein besonderer Zustand gemeldet.
       const subjStatus = currentSubjectiveStatus();
@@ -9248,26 +9301,8 @@
           basis_kcal: todayGoalObj.base, aktivitaet_erfasst_kcal: todayGoalObj.activity, schritte_kcal_gemessen: todayGoalObj.daily,
           hinweis: 'ZWISCHENSTAND (Ist): Grundumsatz-Basis + bisher erfasste Aktivitäten + bisher gemessene Schritte. Geplante, noch nicht erfasste Einheiten und noch kommende Schritte sind NICHT enthalten; es gibt bewusst keine Kalorien-Prognose.'
         },
-        makroziele_heute: (() => {
-          const m = calcMacroGoals(todayStr);
-          return {
-            protein_g: m.protein, fett_g: m.fat, kohlenhydrate_g: m.carbs, protein_untergrenze_aktiv: m.proteinFloorApplied,
-            hinweis: m.model === MACRO_MODEL_040A
-              ? 'Ist-Makroziele (Hybridmodell ' + MACRO_MODEL_040A + ') aus dem Ist-Kalorienziel (kalorienziel_ist): Protein ' + MACRO_PROTEIN_FIXED_G + ' g fix, mindestens ' + MACRO_PROTEIN_MIN_G_PER_KG + ' g/kg; Fett ' + Math.round(MACRO_BASE_FAT_SHARE * 100) + ' % von Basis + Schritte (basis_kcal + schritte_kcal_gemessen) plus ' + Math.round(MACRO_ACTIVITY_FAT_SHARE * 100) + ' % der Aktivitäts-kcal; Kohlenhydrate = Rest.'
-              : 'Ist-Makroziele (Hybridmodell ' + MACRO_MODEL + ') aus dem Ist-Kalorienziel (kalorienziel_ist): Protein ' + MACRO_PROTEIN_FIXED_G + ' g fix, mindestens ' + MACRO_PROTEIN_MIN_G_PER_KG + ' g/kg; Fett ' + Math.round(MACRO_BASE_FAT_SHARE * 100) + ' % von basis_kcal plus ' + Math.round(MACRO_EXTRA_FAT_SHARE_064 * 100) + ' % von (schritte_kcal_gemessen + aktivitaet_erfasst_kcal), Fett ist ein Richtwert; Kohlenhydrate = Rest und ein MINDESTZIEL (mindestens kohlenhydrate_g, mehr ist in Ordnung).'
-          };
-        })(),
-        makro_prognose: (() => {
-          const m = calcMacroGoals(todayStr);
-          const fc = m.forecast;
-          if (!fc) return { aktiv: false, hinweis: 'Keine offene geplante Einheit heute – Makro-Prognose = Ist-Makroziele.' };
-          return {
-            aktiv: true, kohlenhydrate_g: fc.carbs, fett_g: fc.fat, protein_g: fc.protein,
-            zusatz_kcal_geplant: fc.zusatzKcal,
-            geplante_einheiten: fc.geplant.map(g => ({ typ: g.typ, distanz_km: g.distanz_km, dauer_min: g.dauer_min, kcal: g.kcal })),
-            hinweis: 'PROGNOSE nur für die Makros: Ist-Makroziele + Zusatz-kcal der geplanten, noch nicht erfassten Einheiten, verteilt nach demselben Hybridmodell (Zusatz-kcal zählen als Aktivität: ' + Math.round((m.model === MACRO_MODEL_040A ? MACRO_ACTIVITY_FAT_SHARE : MACRO_EXTRA_FAT_SHARE_064) * 100) + ' % Fett, Rest Kohlenhydrate). Kohlenhydrate sind ein Mindestziel. Keine Schritt-Annahme.'
-          };
-        })(),
+        makroziele_heute: dailyCheckMacroGoalsBlock(todayStr),
+        makro_prognose: dailyCheckMacroForecastBlock(todayStr),
         schritte_letzte_7_tage: stepsHistory,
         uebungen_pausiert: pausedExercises,
         subjektiverStatus

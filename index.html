@@ -9789,6 +9789,123 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         : status === 'rot' ? 'var(--fo-bad)' : 'var(--fo-text-3)';
     }
 
+    // 066c (K3): renderDailyCheckCard in benannte Teilschritte zerlegt (reines Refactoring, Ausgabe-HTML identisch).
+
+    // Teil B, Punkt 1/2: Mini-Karte mit nur der Frage (heute, noch keine Statusentscheidung, kein Call läuft)
+    function dailyCheckQuestionCardHtml() {
+      const cur = currentSubjectiveStatus(); // kann nur aus einer noch offenen Vortagesperiode stammen, siehe Kommentar oben bei commitSubjectiveStatus
+      const question = cur
+        ? `Gestern: ${SUBJECTIVE_STATUS_LABELS[cur.status]} – wie heute?`
+        : 'Wie fühlst du dich heute?';
+      return `<div class="fo-card" style="padding:14px 16px;margin-bottom:12px;">
+          <div style="font-size:14px;font-weight:600;margin-bottom:2px;">${planEsc(question)}</div>
+          ${subjectiveStatusBlockHtml(cur, !!cur, false)}
+        </div>`;
+    }
+
+    // Zustand "Status gespeichert, Tagescheck noch nicht erstellt" (nur für "heute", siehe commitSubjectiveStatus)
+    function dailyCheckPendingParts() {
+      const headlineHtml = ouraAutoSyncInProgress
+        ? `<span style="color:var(--fo-text-3);">Status gespeichert – Oura-Daten werden abgerufen …</span>`
+        : `<span style="color:var(--fo-text-3);">Status gespeichert – Tagescheck startet automatisch, sobald Oura-Daten da sind</span>`;
+      const expandedBodyHtml = `<div class="fo-daily-expanded">
+          <button class="fo-btn fo-btn--secondary fo-btn--sm" type="button" onclick="createDailyCheckNow()">Trotzdem erstellen</button>
+        </div>`;
+      return { dotColor: 'var(--fo-text-3)', headlineHtml, badges: '', expandedBodyHtml };
+    }
+
+    function dailyCheckErrorParts(s, readOnly) {
+      // Fehlertext und Status strikt getrennt halten (vorher vermischt): headlineHtml bleibt reiner
+      // Fehlertext, der bereits erfolgreich gespeicherte subjektive Status (krank/angeschlagen) erscheint
+      // – falls aktiv – als eigenes Badge wie bei den Infekt?/Alkohol-Flags, nicht in denselben String
+      // verwoben. Der Status selbst ist durch den Fehler nicht betroffen (liegt in subjectiveStatusHistory).
+      let badges = '';
+      const headlineHtml = `<span style="color:var(--fo-bad);">Tagescheck nicht verfügbar</span>`;
+      const curStatus = !readOnly ? currentSubjectiveStatus() : null;
+      if (curStatus && curStatus.status !== 'fit') {
+        badges = `<span class="fo-tag" style="background:var(--fo-text-3);color:#fff;margin-left:6px;flex-shrink:0;">${planEsc(SUBJECTIVE_STATUS_LABELS[curStatus.status] || curStatus.status)}</span>`;
+      }
+      const reason = s.lastError?.reason || s.errorMessage || 'Unbekannter Fehler';
+      const expandedBodyHtml = `<div class="fo-daily-expanded">
+          <details style="font-size:11px;color:var(--fo-text-3);margin-bottom:8px;">
+            <summary style="cursor:pointer;">Details</summary>
+            <div style="margin-top:4px;word-break:break-word;">${planEsc(reason)}</div>
+          </details>
+          ${readOnly ? '' : '<button class="fo-btn fo-btn--secondary fo-btn--sm" type="button" onclick="regenerateDailyCheck()">Erneut versuchen</button>'}
+        </div>`;
+      return { dotColor: 'var(--fo-bad)', headlineHtml, badges, expandedBodyHtml };
+    }
+
+    // Kennzahlen-Raster der aufgeklappten Karte (Oura-Werte des Tages gegen 28-Tage-Baseline)
+    function dailyCheckKeyNumsHtml(s) {
+      const o = ouraDaily[s.date] || {};
+      const yesterday = dailyCheckShiftDate(s.date, -1);
+      const hrvBase = ouraWindowAvg('hrvAvg', 28, yesterday);
+      const rhrBase = ouraWindowAvg('restingHr', 28, yesterday);
+      const tempBase = ouraWindowAvg('tempDeviation', 28, yesterday);
+      const readyBase = ouraWindowAvg('readinessScore', 28, yesterday);
+      const vsBase = (val, base, dec = 0) => {
+        if (val == null) return '–';
+        const baseTxt = base.avg != null ? ` (Ø ${Math.round(base.avg * 10 ** dec) / 10 ** dec})` : '';
+        return Math.round(val * 10 ** dec) / 10 ** dec + baseTxt;
+      };
+      return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;font-size:12px;color:var(--fo-text-2);margin-top:10px;">
+          <div>HRV: ${vsBase(o.hrvAvg, hrvBase)} ms</div>
+          <div>Ruhepuls: ${vsBase(o.restingHr, rhrBase)} bpm</div>
+          <div>Temp.-Abw.: ${o.tempDeviation != null ? (o.tempDeviation >= 0 ? '+' : '') + o.tempDeviation.toFixed(2) + ' °C' : '–'}${tempBase.avg != null ? ` (Ø ${tempBase.avg >= 0 ? '+' : ''}${tempBase.avg.toFixed(2)})` : ''}</div>
+          <div>Schlaf: ${o.sleepDurationSec ? Math.floor(o.sleepDurationSec / 3600) + ':' + String(Math.round((o.sleepDurationSec % 3600) / 60)).padStart(2, '0') + ' h' : '–'}</div>
+          <div>Readiness: ${vsBase(o.readinessScore, readyBase)}</div>
+          <div>Schlaf-Score: ${o.sleepScore ?? '–'}</div>
+        </div>`;
+    }
+
+    function dailyCheckAlcoholPatternHtml(s) {
+      let alcoholPatternHtml = '';
+      if (s.flags?.alcohol) {
+        const p = getAlcoholHistoricalPattern();
+        alcoholPatternHtml = p.tooFewData
+          ? `<div style="font-size:12px;color:var(--fo-text-3);margin-top:8px;">Persönliches Alkohol-Muster: noch zu wenig Daten (n=${p.n}).</div>`
+          : `<div style="font-size:12px;color:var(--fo-text-3);margin-top:8px;">Persönliches Muster (n=${p.n} Alkohol-Nächte): HRV ${p.avgDeltaHrv >= 0 ? '+' : ''}${p.avgDeltaHrv} ms, Ruhepuls ${p.avgDeltaRhr >= 0 ? '+' : ''}${p.avgDeltaRhr} bpm ggü. Normal-Nächten.</div>`;
+      }
+      return alcoholPatternHtml;
+    }
+
+    // Normalfall: vorliegende Analyse (Ampel, Flags, Aktionen, Kennzahlen, Planvorschlag)
+    function dailyCheckResultParts(s, readOnly) {
+      const dotColor = dailyCheckStatusColor(s.status);
+      const headlineHtml = planEsc(s.headline);
+      const badges = [
+        s.flags?.illness ? `<span class="fo-tag" style="background:var(--fo-bad);color:#fff;margin-left:6px;flex-shrink:0;">Infekt?</span>` : '',
+        s.flags?.alcohol ? `<span class="fo-tag" style="background:var(--fo-warn, #eab308);color:#1a1a1a;margin-left:6px;flex-shrink:0;">Alkohol</span>` : ''
+      ].filter(Boolean).join('');
+
+      const actionsHtml = (s.actions || []).map(a => `<div style="font-size:13px;margin-top:2px;">• ${planEsc(a)}</div>`).join('');
+      const timeStr = s.createdAtMs ? new Date(s.createdAtMs).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+      const keyNumsHtml = dailyCheckKeyNumsHtml(s);
+      const alcoholPatternHtml = dailyCheckAlcoholPatternHtml(s);
+      // Der Planvorschlag-Link führt zum HEUTIGEN Plantag (openPlanToday → shiftPlanWeek(0)) und
+      // ergibt für einen vergangenen Tag keinen Sinn – nur bei !readOnly zeigen (Vorgabe: "The plan
+      // suggestion link only appears for today").
+      const planSuggestionHtml = (!readOnly && s.planSuggestion) ? `<div style="margin-top:10px;font-size:13px;">
+          <a href="#" onclick="openPlanToday();return false;" style="color:var(--fo-primary);text-decoration:none;">${foIcon('chevR', 'fo-i--sm')} Planvorschlag für heute</a>
+        </div>` : '';
+
+      const expandedBodyHtml = `<div class="fo-daily-expanded">
+          ${actionsHtml}
+          <div style="font-size:13px;color:var(--fo-text-2);margin-top:8px;">${planEsc(s.reason)}</div>
+          <div style="font-size:12px;color:var(--fo-text-3);margin-top:4px;">Konfidenz: ${s.confidence}</div>
+          ${s.incompleteOura ? `<div style="font-size:12px;color:var(--fo-warn, #eab308);margin-top:4px;">Auf Basis unvollständiger Oura-Daten</div>` : ''}
+          ${keyNumsHtml}
+          ${alcoholPatternHtml}
+          ${planSuggestionHtml}
+          <div style="font-size:11px;color:var(--fo-text-3);margin-top:10px;display:flex;justify-content:space-between;align-items:center;">
+            <span>erstellt um ${timeStr}</span>
+            ${readOnly ? '' : '<button class="fo-btn fo-btn--ghost fo-btn--sm" type="button" onclick="regenerateDailyCheck()">Neu erstellen</button>'}
+          </div>
+        </div>`;
+      return { dotColor, headlineHtml, badges, expandedBodyHtml };
+    }
+
     // Rendert die Tagescheck-Karte oben in der Übersicht (#daily-check-card) – läuft als Teil von
     // renderFoodLog() (von renderAll() wie auch von jedem Tageswechsel aufgerufen), im selben ersten
     // Render wie der Rest der Übersicht, nie erst danach (siehe Bugreport 2026-10-18: Nachrücken/
@@ -9836,14 +9953,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       // zeigt die Karte NUR die Frage - kein KI-Call, keine Oura-Wartemeldung, kein "wird erstellt".
       // Eigene, nicht einklappbare Mini-Karte statt der üblichen Zeilen-/Chevron-Struktur.
       if (!readOnly && (!s || s.date !== todayStr) && !dailyCheckGenerating) {
-        const cur = currentSubjectiveStatus(); // kann nur aus einer noch offenen Vortagesperiode stammen, siehe Kommentar oben bei commitSubjectiveStatus
-        const question = cur
-          ? `Gestern: ${SUBJECTIVE_STATUS_LABELS[cur.status]} – wie heute?`
-          : 'Wie fühlst du dich heute?';
-        el.innerHTML = `<div class="fo-card" style="padding:14px 16px;margin-bottom:12px;">
-          <div style="font-size:14px;font-weight:600;margin-bottom:2px;">${planEsc(question)}</div>
-          ${subjectiveStatusBlockHtml(cur, !!cur, false)}
-        </div>`;
+        el.innerHTML = dailyCheckQuestionCardHtml();
         return;
       }
 
@@ -9856,89 +9966,11 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       } else if (s.statusPending) {
         // Kommt nur für "heute" vor (statusPending-Zustände existieren nur für den aktuellen Tag,
         // siehe commitSubjectiveStatus) – readOnly kann hier nie true sein.
-        dotColor = 'var(--fo-text-3)';
-        headlineHtml = ouraAutoSyncInProgress
-          ? `<span style="color:var(--fo-text-3);">Status gespeichert – Oura-Daten werden abgerufen …</span>`
-          : `<span style="color:var(--fo-text-3);">Status gespeichert – Tagescheck startet automatisch, sobald Oura-Daten da sind</span>`;
-        expandedBodyHtml = `<div class="fo-daily-expanded">
-          <button class="fo-btn fo-btn--secondary fo-btn--sm" type="button" onclick="createDailyCheckNow()">Trotzdem erstellen</button>
-        </div>`;
+        ({ dotColor, headlineHtml, badges, expandedBodyHtml } = dailyCheckPendingParts());
       } else if (s.error) {
-        // Fehlertext und Status strikt getrennt halten (vorher vermischt): headlineHtml bleibt reiner
-        // Fehlertext, der bereits erfolgreich gespeicherte subjektive Status (krank/angeschlagen) erscheint
-        // – falls aktiv – als eigenes Badge wie bei den Infekt?/Alkohol-Flags, nicht in denselben String
-        // verwoben. Der Status selbst ist durch den Fehler nicht betroffen (liegt in subjectiveStatusHistory).
-        dotColor = 'var(--fo-bad)';
-        headlineHtml = `<span style="color:var(--fo-bad);">Tagescheck nicht verfügbar</span>`;
-        const curStatus = !readOnly ? currentSubjectiveStatus() : null;
-        if (curStatus && curStatus.status !== 'fit') {
-          badges = `<span class="fo-tag" style="background:var(--fo-text-3);color:#fff;margin-left:6px;flex-shrink:0;">${planEsc(SUBJECTIVE_STATUS_LABELS[curStatus.status] || curStatus.status)}</span>`;
-        }
-        const reason = s.lastError?.reason || s.errorMessage || 'Unbekannter Fehler';
-        expandedBodyHtml = `<div class="fo-daily-expanded">
-          <details style="font-size:11px;color:var(--fo-text-3);margin-bottom:8px;">
-            <summary style="cursor:pointer;">Details</summary>
-            <div style="margin-top:4px;word-break:break-word;">${planEsc(reason)}</div>
-          </details>
-          ${readOnly ? '' : '<button class="fo-btn fo-btn--secondary fo-btn--sm" type="button" onclick="regenerateDailyCheck()">Erneut versuchen</button>'}
-        </div>`;
+        ({ dotColor, headlineHtml, badges, expandedBodyHtml } = dailyCheckErrorParts(s, readOnly));
       } else {
-        dotColor = dailyCheckStatusColor(s.status);
-        headlineHtml = planEsc(s.headline);
-        badges = [
-          s.flags?.illness ? `<span class="fo-tag" style="background:var(--fo-bad);color:#fff;margin-left:6px;flex-shrink:0;">Infekt?</span>` : '',
-          s.flags?.alcohol ? `<span class="fo-tag" style="background:var(--fo-warn, #eab308);color:#1a1a1a;margin-left:6px;flex-shrink:0;">Alkohol</span>` : ''
-        ].filter(Boolean).join('');
-
-        const actionsHtml = (s.actions || []).map(a => `<div style="font-size:13px;margin-top:2px;">• ${planEsc(a)}</div>`).join('');
-        const timeStr = s.createdAtMs ? new Date(s.createdAtMs).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
-        const o = ouraDaily[s.date] || {};
-        const yesterday = dailyCheckShiftDate(s.date, -1);
-        const hrvBase = ouraWindowAvg('hrvAvg', 28, yesterday);
-        const rhrBase = ouraWindowAvg('restingHr', 28, yesterday);
-        const tempBase = ouraWindowAvg('tempDeviation', 28, yesterday);
-        const readyBase = ouraWindowAvg('readinessScore', 28, yesterday);
-        const vsBase = (val, base, dec = 0) => {
-          if (val == null) return '–';
-          const baseTxt = base.avg != null ? ` (Ø ${Math.round(base.avg * 10 ** dec) / 10 ** dec})` : '';
-          return Math.round(val * 10 ** dec) / 10 ** dec + baseTxt;
-        };
-        const keyNumsHtml = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;font-size:12px;color:var(--fo-text-2);margin-top:10px;">
-          <div>HRV: ${vsBase(o.hrvAvg, hrvBase)} ms</div>
-          <div>Ruhepuls: ${vsBase(o.restingHr, rhrBase)} bpm</div>
-          <div>Temp.-Abw.: ${o.tempDeviation != null ? (o.tempDeviation >= 0 ? '+' : '') + o.tempDeviation.toFixed(2) + ' °C' : '–'}${tempBase.avg != null ? ` (Ø ${tempBase.avg >= 0 ? '+' : ''}${tempBase.avg.toFixed(2)})` : ''}</div>
-          <div>Schlaf: ${o.sleepDurationSec ? Math.floor(o.sleepDurationSec / 3600) + ':' + String(Math.round((o.sleepDurationSec % 3600) / 60)).padStart(2, '0') + ' h' : '–'}</div>
-          <div>Readiness: ${vsBase(o.readinessScore, readyBase)}</div>
-          <div>Schlaf-Score: ${o.sleepScore ?? '–'}</div>
-        </div>`;
-
-        let alcoholPatternHtml = '';
-        if (s.flags?.alcohol) {
-          const p = getAlcoholHistoricalPattern();
-          alcoholPatternHtml = p.tooFewData
-            ? `<div style="font-size:12px;color:var(--fo-text-3);margin-top:8px;">Persönliches Alkohol-Muster: noch zu wenig Daten (n=${p.n}).</div>`
-            : `<div style="font-size:12px;color:var(--fo-text-3);margin-top:8px;">Persönliches Muster (n=${p.n} Alkohol-Nächte): HRV ${p.avgDeltaHrv >= 0 ? '+' : ''}${p.avgDeltaHrv} ms, Ruhepuls ${p.avgDeltaRhr >= 0 ? '+' : ''}${p.avgDeltaRhr} bpm ggü. Normal-Nächten.</div>`;
-        }
-        // Der Planvorschlag-Link führt zum HEUTIGEN Plantag (openPlanToday → shiftPlanWeek(0)) und
-        // ergibt für einen vergangenen Tag keinen Sinn – nur bei !readOnly zeigen (Vorgabe: "The plan
-        // suggestion link only appears for today").
-        const planSuggestionHtml = (!readOnly && s.planSuggestion) ? `<div style="margin-top:10px;font-size:13px;">
-          <a href="#" onclick="openPlanToday();return false;" style="color:var(--fo-primary);text-decoration:none;">${foIcon('chevR', 'fo-i--sm')} Planvorschlag für heute</a>
-        </div>` : '';
-
-        expandedBodyHtml = `<div class="fo-daily-expanded">
-          ${actionsHtml}
-          <div style="font-size:13px;color:var(--fo-text-2);margin-top:8px;">${planEsc(s.reason)}</div>
-          <div style="font-size:12px;color:var(--fo-text-3);margin-top:4px;">Konfidenz: ${s.confidence}</div>
-          ${s.incompleteOura ? `<div style="font-size:12px;color:var(--fo-warn, #eab308);margin-top:4px;">Auf Basis unvollständiger Oura-Daten</div>` : ''}
-          ${keyNumsHtml}
-          ${alcoholPatternHtml}
-          ${planSuggestionHtml}
-          <div style="font-size:11px;color:var(--fo-text-3);margin-top:10px;display:flex;justify-content:space-between;align-items:center;">
-            <span>erstellt um ${timeStr}</span>
-            ${readOnly ? '' : '<button class="fo-btn fo-btn--ghost fo-btn--sm" type="button" onclick="regenerateDailyCheck()">Neu erstellen</button>'}
-          </div>
-        </div>`;
+        ({ dotColor, headlineHtml, badges, expandedBodyHtml } = dailyCheckResultParts(s, readOnly));
       }
 
       // Teil 2.1 (subjektiver Status): Badge gilt unabhängig vom Karten-Zustand (auch während

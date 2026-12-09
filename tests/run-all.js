@@ -42,6 +42,7 @@ const TESTS = [
   { file: 'run-062-tagescheck-heute.js', args: [] },
   { file: 'run-063-lauf-auswertung.js', args: [] },
   { file: 'run-063a-auswertung-uebersicht-plan.js', args: [] },
+  { file: 'run-064-makro-haelfte.js', args: [] },
 ];
 
 function statusFor(code) {

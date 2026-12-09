@@ -1431,7 +1431,7 @@
             <p class="fo-help" style="margin:0;">Wird automatisch aus dem Rechner befüllt, kann aber manuell überschrieben werden</p>
           </div>
 
-          <!-- 040a: Makroziele automatisch aus dem Tages-Kalorienziel (Hybridmodell, calcMacroGoals), nur Anzeige -->
+          <!-- 040a/064: Makroziele automatisch aus dem Tages-Kalorienziel (Hybridmodell hybrid_064, calcMacroGoals), nur Anzeige -->
           <div class="fo-grid3">
             <div class="fo-field">
               <span class="fo-label">Protein</span>
@@ -1439,11 +1439,11 @@
             </div>
             <div class="fo-field">
               <span class="fo-label">Kohlenhydrate</span>
-              <div class="fo-input" aria-readonly="true" style="color:var(--fo-text-3);display:flex;align-items:center;height:auto;min-height:44px;font-size:13px;line-height:1.2;white-space:normal;" id="settings-carbs">Rest</div>
+              <div class="fo-input" aria-readonly="true" style="color:var(--fo-text-3);display:flex;align-items:center;height:auto;min-height:44px;font-size:13px;line-height:1.2;white-space:normal;" id="settings-carbs">Rest (Mindestziel)</div>
             </div>
             <div class="fo-field">
               <span class="fo-label">Fett</span>
-              <div class="fo-input" aria-readonly="true" style="color:var(--fo-text-3);display:flex;align-items:center;height:auto;min-height:44px;font-size:13px;line-height:1.2;white-space:normal;" id="settings-fat">33 % der Basis + 30 % der Aktivität</div>
+              <div class="fo-input" aria-readonly="true" style="color:var(--fo-text-3);display:flex;align-items:center;height:auto;min-height:44px;font-size:13px;line-height:1.2;white-space:normal;" id="settings-fat">33 % der Basis + 50 % von Schritten und Aktivität</div>
             </div>
           </div>
           <p class="fo-help" style="margin:0;">Makroziele werden automatisch aus dem Kalorienziel des Tages berechnet.</p>
@@ -2135,7 +2135,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-04 17:28';
+    const APP_BUILD = '2026-12-09 09:54';
     console.info('Fuelofit Build:', APP_BUILD);
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
@@ -4565,7 +4565,7 @@
     const KPI_RULES = {
       kcal:    { type: 'target', tol: 0.05 }, // grün 95–105 % des Ziels
       fett:    { type: 'cap',    max: 1.05 }, // grün bis 105 %
-      kh:      { type: 'target', tol: 0.10 }, // grün 90–110 %
+      kh:      { type: 'floor',  min: 1.00 }, // 064: Mindestziel, grün ab 100 % (vorher target ±10 %)
       protein: { type: 'floor',  min: 0.80 }  // grün ab 80 %
     };
     const KPI_EPS = 1e-9; // gegen Gleitkommafehler an den Grenzen
@@ -4722,12 +4722,13 @@
       // Makro goals in tiles (Zeile 3)
       // 040/040a: Hinweis Protein-Untergrenze; Makro-Prognose (027b) je Makro nach demselben Hybridmodell
       const proteinFloorHint = `Mindestwert ${fmt(MACRO_PROTEIN_MIN_G_PER_KG, 1)} g/kg`;
-      const fcHint = (fcVal, ziel) => macroFc && fcVal > ziel ? ` · ${macroFcLabel} ~${fmt(fcVal)} g (Prognose)` : '';
+      // 064: KH als Mindestziel ("mind. X g"), auch in der Prognose
+      const fcHint = (fcVal, ziel, min) => macroFc && fcVal > ziel ? ` · ${macroFcLabel} ${min ? 'mind. ' : ''}~${fmt(fcVal)} g (Prognose)` : '';
       document.getElementById('daily-protein-goal').textContent = proteinGoal > 0
         ? `Ziel ${fmt(proteinGoal)} g Protein${macroGoals.proteinFloorApplied ? ` · ${proteinFloorHint}` : ''}${fcHint(macroFc && macroFc.protein, proteinGoal)}`
         : 'Protein';
       document.getElementById('daily-carbs-goal').textContent = carbsGoal > 0
-        ? `Ziel ${fmt(carbsGoal)} g Kohlenhydrate${fcHint(macroFc && macroFc.carbs, carbsGoal)}`
+        ? `mind. ${fmt(carbsGoal)} g Kohlenhydrate${fcHint(macroFc && macroFc.carbs, carbsGoal, true)}`
         : 'Kohlenhydrate';
       document.getElementById('daily-fat-goal').textContent = fatGoal > 0
         ? `Ziel ${fmt(fatGoal)} g Fett${fcHint(macroFc && macroFc.fat, fatGoal)}`
@@ -4750,14 +4751,14 @@
             const fcVal = !macroFc ? 0 : kennzahl === 'kh' ? macroFc.carbs : kennzahl === 'fett' ? macroFc.fat : macroFc.protein;
             const khHint = m.cls
               ? [kennzahl === 'protein' && macroGoals.proteinFloorApplied ? proteinFloorHint : '',
-                 fcVal > ziel ? `${macroFcLabel} ~${fmt(fcVal)} g (Prognose)` : ''].filter(Boolean).join(' · ')
+                 fcVal > ziel ? `${macroFcLabel} ${kennzahl === 'kh' ? 'mind. ' : ''}~${fmt(fcVal)} g (Prognose)` : ''].filter(Boolean).join(' · ')
               : '';
-            return `<div><div class="fo-macro__label">${label}</div> <div class="fo-macro__value ${m.cls || ''}"><b>${fmt(m.istR)}</b>${m.cls ? ' / ' + fmt(m.zielR) : ''} g</div>${khHint ? `<div class="fo-macro__label" data-kh-hint>${khHint}</div>` : ''}</div>`;
+            return `<div><div class="fo-macro__label">${label}</div> <div class="fo-macro__value ${m.cls || ''}"><b>${fmt(m.istR)}</b>${!m.cls ? ' g' : kennzahl === 'kh' ? ` / <span style="white-space:nowrap;">mind. ${fmt(m.zielR)} g</span>` : ` / ${fmt(m.zielR)} g`}</div>${khHint ? `<div class="fo-macro__label" data-kh-hint>${khHint}</div>` : ''}</div>`;
           }).join(' ');
       }
 
       // 040: Fett-Hinweis (nur Anzeige, keine Wirkung auf Ziele/Farben): Fett-kcal / aufgenommene kcal
-      // > 35 %. Vergangene Tage immer; heute erst ab 50 % des Kalorienziels erfasst; künftige Tage nie.
+      // > 40 % (064, vorher 35 %). Vergangene Tage immer; heute erst ab 50 % des Kalorienziels erfasst; künftige Tage nie.
       const fatHintEl = document.getElementById('diary-fat-hint');
       if (fatHintEl) {
         const todayStrFH = berlinTodayStr();
@@ -8281,14 +8282,22 @@
     // Protein 150 g fix (mind. 1,8 g/kg), Fett 33 % der Basis (base + daily von calcHistoricalKcalGoal)
     // + 30 % der Aktivitäts-kcal (activity), Kohlenhydrate = Rest (Aktivität also 70 % KH).
     // Ersetzt das 040-Prozentmodell (P 20 % / F 33 % / KH 47 % des Gesamtziels). NICHT ohne Auftrag ändern.
-    const MACRO_MODEL = 'hybrid_040a';
+    // 064: Makromodell 'hybrid_064', Daniel 09.12.2026 09:42 ("Zusatzkalorien je zur Hälfte auf KH und Fett,
+    // KH als Mindestziel"): Protein unverändert; Fett = 33 % von base + 50 % von (daily + activity);
+    // KH = Rest. Gilt ab MACRO_064_VALID_FROM (Release-Tag zählt voll); Tage davor rechnen weiter mit
+    // 'hybrid_040a' (keine Rückrechnung, auch nicht bei Snapshot-Neuberechnung). Kalorienziel unverändert.
+    const MACRO_MODEL_040A = 'hybrid_040a';
+    const MACRO_MODEL = 'hybrid_064';
+    const MACRO_064_VALID_FROM = '2026-12-09';
     const MACRO_PROTEIN_FIXED_G = 150;
     const MACRO_PROTEIN_MIN_G_PER_KG = 1.8;
     const MACRO_BASE_FAT_SHARE = 0.33;
-    const MACRO_ACTIVITY_FAT_SHARE = 0.30;
+    const MACRO_ACTIVITY_FAT_SHARE = 0.30;      // nur 'hybrid_040a' (Historie)
+    const MACRO_EXTRA_FAT_SHARE_064 = 0.50;     // 'hybrid_064': Anteil Fett an (daily + activity)
     const MACRO_KCAL_PER_G = { protein: 4, carbs: 4, fat: 9 };
     // 040 Fett-Hinweis (nur Anzeige): Fettanteil an den aufgenommenen kcal über diesem Wert
-    const MACRO_FAT_HINT_SHARE = 0.35;
+    // (040: 0,35; 064: 0,40 laut Daniel 09.12.2026)
+    const MACRO_FAT_HINT_SHARE = 0.40;
     // heute erst ab diesem Anteil des Kalorienziels erfasster kcal (kein Frühstücks-Rauschen)
     const MACRO_FAT_HINT_TODAY_MIN_LOGGED = 0.5;
 
@@ -8716,40 +8725,53 @@
     // möglich (4P+4C ist ein Vielfaches von 4, 9F von 9); da C als Rest gerundet wird, ist die
     // Abweichung höchstens 4 × 0,5 = 2 kcal.
     // Makro-Prognose (027b, nur HEUTE, nur aus dem Plan): dasselbe Modell, Zusatz-kcal der offenen
-    // Plan-Einheiten (plannedOpenUnitsKcal) zählen als Aktivität (70 % KH / 30 % Fett); nur Anzeige/Snapshot-Zusatz, goal_* bleiben Ist.
+    // Plan-Einheiten (plannedOpenUnitsKcal) zählen als Aktivität (040a: 70 % KH / 30 % Fett; 064: 50 % / 50 %); nur Anzeige/Snapshot-Zusatz, goal_* bleiben Ist.
     // forecast = null, wenn keine offene Plan-Einheit oder die Prognose die Ist-Makros nicht erhöht.
     // settings.proteinGoal/fatGoal/carbsGoal werden nicht mehr verwendet. Konstanten MACRO_* zentral
     // oberhalb von `let settings`.
-    function macroSplit({ baseKcal, activityKcal, weight } = {}) {
+    // 064: model = 'hybrid_064' (Standard): F = round((33 %·base + 50 %·(daily + activity))/9);
+    // model = 'hybrid_040a': F = round((33 %·(base + daily) + 30 %·activity)/9). Rest wie oben.
+    function macroModelForDate(dateStr) {
+      return String(dateStr || '') >= MACRO_064_VALID_FROM ? MACRO_MODEL : MACRO_MODEL_040A;
+    }
+    window.macroModelForDate = macroModelForDate;
+    function macroSplit({ baseKcal, dailyKcal, activityKcal, weight, model } = {}) {
       const b = Number(baseKcal) || 0;
+      const d = Number(dailyKcal) || 0;
       const a = Number(activityKcal) || 0;
-      const kcalGoal = b + a;
+      const kcalGoal = b + d + a;
       if (!(kcalGoal > 0)) return { protein: 0, fat: 0, carbs: 0, proteinFloorApplied: false };
       const proteinMinG = weight > 0 ? MACRO_PROTEIN_MIN_G_PER_KG * weight : 0;
       const protein = Math.round(Math.max(MACRO_PROTEIN_FIXED_G, proteinMinG));
-      const fat = Math.round((MACRO_BASE_FAT_SHARE * b + MACRO_ACTIVITY_FAT_SHARE * a) / MACRO_KCAL_PER_G.fat);
+      const fatKcal = (model === MACRO_MODEL_040A)
+        ? MACRO_BASE_FAT_SHARE * (b + d) + MACRO_ACTIVITY_FAT_SHARE * a
+        : MACRO_BASE_FAT_SHARE * b + MACRO_EXTRA_FAT_SHARE_064 * (d + a);
+      const fat = Math.round(fatKcal / MACRO_KCAL_PER_G.fat);
       const carbs = Math.max(0, Math.round((kcalGoal - MACRO_KCAL_PER_G.protein * protein - MACRO_KCAL_PER_G.fat * fat) / MACRO_KCAL_PER_G.carbs));
       return { protein, fat, carbs, proteinFloorApplied: proteinMinG > MACRO_PROTEIN_FIXED_G };
     }
     window.macroSplit = macroSplit;
     function calcMacroGoals(dateStr) {
       const g = calcHistoricalKcalGoal(dateStr) || {};
-      const baseKcal = (Number(g.base) || 0) + (Number(g.daily) || 0);
+      // 064: base und daily getrennt (daily zählt in 'hybrid_064' mit 50 % Fett wie die Aktivität)
+      const baseKcal = Number(g.base) || 0;
+      const dailyKcal = Number(g.daily) || 0;
       const activityKcal = Number(g.activity) || 0;
       const kcalGoal = g.total || 0;
       const weight = Number(weightForDate(dateStr)) || 0;
-      const m = macroSplit({ baseKcal, activityKcal, weight });
+      const model = macroModelForDate(dateStr);
+      const m = macroSplit({ baseKcal, dailyKcal, activityKcal, weight, model });
       let forecast = null;
       if (kcalGoal > 0 && dateStr === berlinTodayStr()) {
         const open = plannedOpenUnitsKcal(dateStr);
         if (open.kcal > 0) {
-          const fc = macroSplit({ baseKcal, activityKcal: activityKcal + open.kcal, weight });
+          const fc = macroSplit({ baseKcal, dailyKcal, activityKcal: activityKcal + open.kcal, weight, model });
           if (fc.carbs > m.carbs || fc.fat > m.fat || fc.protein > m.protein) {
             forecast = { ...fc, zusatzKcal: open.kcal, geplant: open.geplant };
           }
         }
       }
-      return { ...m, kcalGoal: Math.round(kcalGoal), baseKcal, activityKcal, weight, proteinMinG: Math.round(MACRO_PROTEIN_MIN_G_PER_KG * weight), forecast };
+      return { ...m, model, kcalGoal: Math.round(kcalGoal), baseKcal, dailyKcal, activityKcal, weight, proteinMinG: Math.round(MACRO_PROTEIN_MIN_G_PER_KG * weight), forecast };
     }
     window.calcMacroGoals = calcMacroGoals;
 
@@ -9144,7 +9166,9 @@
           const m = calcMacroGoals(todayStr);
           return {
             protein_g: m.protein, fett_g: m.fat, kohlenhydrate_g: m.carbs, protein_untergrenze_aktiv: m.proteinFloorApplied,
-            hinweis: 'Ist-Makroziele (Hybridmodell) aus dem Ist-Kalorienziel (kalorienziel_ist): Protein ' + MACRO_PROTEIN_FIXED_G + ' g fix, mindestens ' + MACRO_PROTEIN_MIN_G_PER_KG + ' g/kg; Fett ' + Math.round(MACRO_BASE_FAT_SHARE * 100) + ' % von Basis + Schritte (basis_kcal + schritte_kcal_gemessen) plus ' + Math.round(MACRO_ACTIVITY_FAT_SHARE * 100) + ' % der Aktivitäts-kcal; Kohlenhydrate = Rest (Aktivitäts-kcal also zu ' + Math.round((1 - MACRO_ACTIVITY_FAT_SHARE) * 100) + ' % Kohlenhydrate).'
+            hinweis: m.model === MACRO_MODEL_040A
+              ? 'Ist-Makroziele (Hybridmodell ' + MACRO_MODEL_040A + ') aus dem Ist-Kalorienziel (kalorienziel_ist): Protein ' + MACRO_PROTEIN_FIXED_G + ' g fix, mindestens ' + MACRO_PROTEIN_MIN_G_PER_KG + ' g/kg; Fett ' + Math.round(MACRO_BASE_FAT_SHARE * 100) + ' % von Basis + Schritte (basis_kcal + schritte_kcal_gemessen) plus ' + Math.round(MACRO_ACTIVITY_FAT_SHARE * 100) + ' % der Aktivitäts-kcal; Kohlenhydrate = Rest.'
+              : 'Ist-Makroziele (Hybridmodell ' + MACRO_MODEL + ') aus dem Ist-Kalorienziel (kalorienziel_ist): Protein ' + MACRO_PROTEIN_FIXED_G + ' g fix, mindestens ' + MACRO_PROTEIN_MIN_G_PER_KG + ' g/kg; Fett ' + Math.round(MACRO_BASE_FAT_SHARE * 100) + ' % von basis_kcal plus ' + Math.round(MACRO_EXTRA_FAT_SHARE_064 * 100) + ' % von (schritte_kcal_gemessen + aktivitaet_erfasst_kcal), Fett ist ein Richtwert; Kohlenhydrate = Rest und ein MINDESTZIEL (mindestens kohlenhydrate_g, mehr ist in Ordnung).'
           };
         })(),
         makro_prognose: (() => {
@@ -9155,7 +9179,7 @@
             aktiv: true, kohlenhydrate_g: fc.carbs, fett_g: fc.fat, protein_g: fc.protein,
             zusatz_kcal_geplant: fc.zusatzKcal,
             geplante_einheiten: fc.geplant.map(g => ({ typ: g.typ, distanz_km: g.distanz_km, dauer_min: g.dauer_min, kcal: g.kcal })),
-            hinweis: 'PROGNOSE nur für die Makros: Ist-Makroziele + Zusatz-kcal der geplanten, noch nicht erfassten Einheiten, verteilt nach demselben Hybridmodell (Zusatz-kcal zählen als Aktivität: 30 % Fett, Rest Kohlenhydrate). Keine Schritt-Annahme.'
+            hinweis: 'PROGNOSE nur für die Makros: Ist-Makroziele + Zusatz-kcal der geplanten, noch nicht erfassten Einheiten, verteilt nach demselben Hybridmodell (Zusatz-kcal zählen als Aktivität: ' + Math.round((m.model === MACRO_MODEL_040A ? MACRO_ACTIVITY_FAT_SHARE : MACRO_EXTRA_FAT_SHARE_064) * 100) + ' % Fett, Rest Kohlenhydrate). Kohlenhydrate sind ein Mindestziel. Keine Schritt-Annahme.'
           };
         })(),
         schritte_letzte_7_tage: stepsHistory,
@@ -9181,8 +9205,8 @@ Regeln:
 - Schlage NIEMALS eine der in uebungen_pausiert gelisteten Übungen vor (auch nicht als einzelne Übung innerhalb eines Zirkel-Vorschlags) – der Nutzer kann sie aktuell nicht ausführen. Lasse sie bei einem Zirkel-Vorschlag einfach weg; wähle für einen Einzelübungs-Vorschlag eine andere, nicht pausierte Übung.
 - Erwähne eine pausierte Übung NIEMALS als Aktion oder in der Headline (sie wird ohnehin automatisch übersprungen, ein Hinweis darauf ist nutzlos) – höchstens EIN neutraler Halbsatz im reason-Feld, falls relevant.
 - subjektiverStatus.status "angeschlagen" oder "krank" hat Vorrang vor guten Messwerten: empfiehl reduzierte Intensität bzw. Pause, auch wenn illness_signale.flagged=false ist. Bei status="krank" niemals status="gruen" zurückgeben. Formuliere Messwert-Aussagen immer als Einschränkung ("keine Infektzeichen in den Messwerten"), NIE als absolute Aussage über den Gesundheitszustand ("du bist nicht krank"). confidence bezieht sich NUR auf die Messwert-Einschätzung; widersprechen sich Messwerte und subjektiverStatus, benenne das in einem kurzen Satz im reason-Feld.
-- Ernährung: kalorienziel_ist ist nur der ZWISCHENSTAND des Kalorienziels (bisher Erfasstes und Gemessenes; geplante Einheiten und kommende Schritte fehlen noch) – benenne es als Zwischenstand, nenne KEIN erwartetes oder prognostiziertes Kalorien-Tagesziel und rechne keine Schritte hoch; sprich nie von einem "reduzierten Tagesziel", nur weil der Zwischenstand niedrig ist. Richte Ernährungsempfehlungen an der Makro-Prognose (makro_prognose; wenn aktiv=false an makroziele_heute) aus. Bei offener Ausdauereinheit (makro_prognose.aktiv, z.B. Lauf in plan_heute) gehe auf die Kohlenhydrate (Menge laut Prognose, vorher/nachher) ein.
-- Tageszeit und erledigte Einheiten: uhrzeit_jetzt ist die aktuelle Uhrzeit; heute_erfasst sind die heute schon erfassten Einheiten. Hat eine Einheit in plan_heute erledigt=true, gib dafür KEINE Vorbereitungs-Tipps und schlage sie nicht erneut vor; sprich stattdessen über Erholung und die Ernährung danach (Kohlenhydrate/Protein nach den Makrozielen). Ist erledigt=false, verhalte dich wie bisher. Beziehe dich bei späterer Uhrzeit auf den Rest des Tages, nicht auf "heute Morgen".
+- Ernährung: kalorienziel_ist ist nur der ZWISCHENSTAND des Kalorienziels (bisher Erfasstes und Gemessenes; geplante Einheiten und kommende Schritte fehlen noch) – benenne es als Zwischenstand, nenne KEIN erwartetes oder prognostiziertes Kalorien-Tagesziel und rechne keine Schritte hoch; sprich nie von einem "reduzierten Tagesziel", nur weil der Zwischenstand niedrig ist. Richte Ernährungsempfehlungen an der Makro-Prognose (makro_prognose; wenn aktiv=false an makroziele_heute) aus. Bei offener Ausdauereinheit (makro_prognose.aktiv, z.B. Lauf in plan_heute) gehe auf die Kohlenhydrate (Mindestmenge laut Prognose, vorher/nachher) ein. Kohlenhydrate sind ein Mindestziel (mehr ist in Ordnung), nicht als Obergrenze formulieren.
+- Tageszeit und erledigte Einheiten: uhrzeit_jetzt ist die aktuelle Uhrzeit; heute_erfasst sind die heute schon erfassten Einheiten. Hat eine Einheit in plan_heute erledigt=true, gib dafür KEINE Vorbereitungs-Tipps und schlage sie nicht erneut vor; sprich stattdessen über Erholung und die Ernährung danach (Kohlenhydrate als Mindestziel/Protein nach den Makrozielen). Ist erledigt=false, verhalte dich wie bisher. Beziehe dich bei späterer Uhrzeit auf den Rest des Tages, nicht auf "heute Morgen".
 - belastung ist nur Kontext (einfaches Kalorien-Verhältnis, keine Garmin-Belastung) – erfinde keine Schwellenwerte. Schlafphasen, Effizienz, Wachzeit, Bettzeit und Atemfrequenz (letzte_nacht, baselines.atemfrequenz) nutze nur, wenn vorhanden (null = unbekannt), und nur im Vergleich zur eigenen Baseline. ernaehrung_letzte_3_tage enthält Ist-Makros und Makroziele je Tag.
 - Sprache: Deutsch, informelles "du".
 
@@ -14286,7 +14310,7 @@ Regeln:
           // goal_* = Ist-Makroziele (040a: Hybridmodell); Prognose nur separat und nur wenn aktiv
           // makro_modell (040a): Modellkennung im Snapshot (Connector: views.daily_summary.makro_modell, Migration 019)
           return {
-            makro_modell: MACRO_MODEL,
+            makro_modell: m.model, // 064: je Datum (ab MACRO_064_VALID_FROM 'hybrid_064', davor 'hybrid_040a')
             goal_protein_g: m.protein, goal_fat_g: m.fat, goal_carbs_g: m.carbs,
             ...(m.forecast ? { goal_protein_forecast_g: m.forecast.protein, goal_carbs_forecast_g: m.forecast.carbs, goal_fat_forecast_g: m.forecast.fat } : {})
           };

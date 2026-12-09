@@ -4,6 +4,8 @@
 // KH = Rest (Aktivitaet also 70 % KH); Summe = Ziel bis auf Rundung (<= 2 kcal). Makro-Prognose
 // (offene Plan-Einheiten, nur heute): Zusatz-kcal zaehlen als Aktivitaet. Snapshot makro_modell
 // 'hybrid_040a'. Fett-Hinweis unveraendert (040). Ersetzt run-040-makro-prozent.js. Synthetische Daten, Writes geblockt.
+// 064: Testdatum 19.11.2026 liegt vor MACRO_064_VALID_FROM -> Ziele weiter nach 'hybrid_040a' (Historie, keine
+// Rueckrechnung); Anzeige jetzt global KH "mind. X g" (floor) und Fett-Hinweis-Schwelle 40 % (Neu: run-064-makro-haelfte.js).
 const { chromium } = require('playwright');
 const { installHarness, TEST_UID } = require('./stubs/harness.js');
 
@@ -78,7 +80,7 @@ async function main() {
   {
     const { page, h } = await start(browser, store({}));
     const cases = [[2661, 0, W], [2661, 512, W], [2661, 1049, W], [2661, 0, 90]];
-    const r = await page.evaluate((cs) => cs.map(([b, a, w]) => ({ b, a, w, ...window.macroSplit({ baseKcal: b, activityKcal: a, weight: w }) })), cases);
+    const r = await page.evaluate((cs) => cs.map(([b, a, w]) => ({ b, a, w, ...window.macroSplit({ baseKcal: b, activityKcal: a, weight: w, model: 'hybrid_040a' }) })), cases);
     const [a, b, c, d] = r;
     console.log('     Kontrollwerte:', JSON.stringify(r));
     check('Basis 2.661 / Aktivitaet 0 -> 150 P / 98 F / 295 C (±2 g)', a.protein === 150 && near(a.fat, 98) && near(a.carbs, 295) && !a.proteinFloorApplied, a);
@@ -88,7 +90,7 @@ async function main() {
     // 1.000 zufaellige Faelle Basis 1.800-3.000, Aktivitaet 0-2.000 (fester Seed -> reproduzierbar)
     let seed = 40; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
     const cs = Array.from({ length: 1000 }, () => [1800 + Math.round(rnd() * 1200), Math.round(rnd() * 2000)]);
-    const res = await page.evaluate(({ cs, W }) => cs.map(([b, a]) => ({ b, a, ...window.macroSplit({ baseKcal: b, activityKcal: a, weight: W }) })), { cs, W });
+    const res = await page.evaluate(({ cs, W }) => cs.map(([b, a]) => ({ b, a, ...window.macroSplit({ baseKcal: b, activityKcal: a, weight: W, model: 'hybrid_040a' }) })), { cs, W });
     const devs = res.map(x => 4 * x.protein + 9 * x.fat + 4 * x.carbs - (x.b + x.a));
     const refOk = res.every(x => { const q = ref(x.b, x.a, W); return q.protein === x.protein && q.fat === x.fat && q.carbs === x.carbs && q.proteinFloorApplied === x.proteinFloorApplied; });
     console.log(`     Summenprobe 1.000 Faelle: Abweichung 4P+9F+4C-G min ${Math.min(...devs)} / max ${Math.max(...devs)} kcal`);
@@ -96,7 +98,7 @@ async function main() {
     check('macroSplit = Referenzformel fuer alle 1.000 Faelle', refOk);
     check('Protein = 150 g fuer alle 1.000 Faelle (75,4 kg)', res.every(x => x.protein === 150));
     const st = await page.evaluate(() => ['settings-protein', 'settings-fat', 'settings-carbs'].map(id => document.getElementById(id).textContent));
-    check('Einstellungen: "150 g fix (mind. 1,8 g/kg)" / "33 % der Basis + 30 % der Aktivität" / "Rest"', st[0] === '150 g fix (mind. 1,8 g/kg)' && st[1] === '33 % der Basis + 30 % der Aktivität' && st[2] === 'Rest', st);
+    check('Einstellungen (064): "150 g fix (mind. 1,8 g/kg)" / "33 % der Basis + 50 % von Schritten und Aktivität" / "Rest (Mindestziel)"', st[0] === '150 g fix (mind. 1,8 g/kg)' && st[1] === '33 % der Basis + 50 % von Schritten und Aktivität' && st[2] === 'Rest (Mindestziel)', st);
     check('Konsole sauber', h.consoleErrors.length === 0, h.consoleErrors.slice(0, 3));
     await page.close();
   }
@@ -112,8 +114,8 @@ async function main() {
     check('Ruhetag: Protein 150 g fix, Untergrenze nicht aktiv, keine Aktivitaet', m.protein === 150 && !m.proteinFloorApplied && g.activity === 0, [m, g]);
     check('Ruhetag: keine Prognose', m.forecast === null);
     const u = await ui(page);
-    check('Ruhetag: Kacheln zeigen neue Ziele', u.p === `Ziel ${de(m.protein)} g Protein` && u.kh === `Ziel ${de(m.carbs)} g Kohlenhydrate` && u.fett === `Ziel ${de(m.fat)} g Fett`, u);
-    check('Ruhetag: Tagebuch-Makrozeile mit Zielen, kein Untergrenze-Hinweis, keine Prognose', u.makro.includes(`0 / ${de(m.protein)} g`) && u.makro.includes(`0 / ${de(m.carbs)} g`) && u.makro.includes(`0 / ${de(m.fat)} g`) && !u.makro.includes('Mindestwert') && !u.makro.includes('Prognose'), u.makro);
+    check('Ruhetag: Kacheln zeigen neue Ziele', u.p === `Ziel ${de(m.protein)} g Protein` && u.kh === `mind. ${de(m.carbs)} g Kohlenhydrate` && u.fett === `Ziel ${de(m.fat)} g Fett`, u);
+    check('Ruhetag: Tagebuch-Makrozeile mit Zielen, kein Untergrenze-Hinweis, keine Prognose', u.makro.includes(`0 / ${de(m.protein)} g`) && u.makro.includes(`0 / mind. ${de(m.carbs)} g`) && u.makro.includes(`0 / ${de(m.fat)} g`) && !u.makro.includes('Mindestwert') && !u.makro.includes('Prognose'), u.makro);
     const last = await snapshot(page);
     check('Ruhetag: Snapshot goal_* = neue Ziele, makro_modell hybrid_040a, keine Prognosefelder', last && last.goal_protein_g === m.protein && last.goal_fat_g === m.fat && last.goal_carbs_g === m.carbs && last.makro_modell === 'hybrid_040a' && !Object.keys(last).some(k => /forecast/.test(k)), last && Object.fromEntries(Object.entries(last).filter(([k]) => k.startsWith('goal') || k === 'makro_modell')));
     if (process.env.SHOT_DIR) {
@@ -134,7 +136,7 @@ async function main() {
     check('Trainingstag: Lauf im Ist-Ziel, keine offene Einheit/Prognose', g.activity === LAUF_KCAL && open.kcal === 0 && m.forecast === null, [g, open]);
     check('Trainingstag: = Referenzmodell (Lauf 30 % Fett / 70 % KH), Untergrenze greift nicht', m.protein === r.protein && m.fat === r.fat && m.carbs === r.carbs && !m.proteinFloorApplied, [m, r]);
     const u = await ui(page);
-    check('Trainingstag: Kacheln zeigen neue Ziele ohne Hinweise', u.p === `Ziel ${de(m.protein)} g Protein` && u.kh === `Ziel ${de(m.carbs)} g Kohlenhydrate` && u.fett === `Ziel ${de(m.fat)} g Fett`, u);
+    check('Trainingstag: Kacheln zeigen neue Ziele ohne Hinweise', u.p === `Ziel ${de(m.protein)} g Protein` && u.kh === `mind. ${de(m.carbs)} g Kohlenhydrate` && u.fett === `Ziel ${de(m.fat)} g Fett`, u);
     if (process.env.SHOT_DIR) {
       await page.evaluate(() => window.switchTab('uebersicht')); await page.waitForTimeout(300);
       await page.screenshot({ path: process.env.SHOT_DIR + '/040a-trainingstag-uebersicht.png' });
@@ -154,7 +156,7 @@ async function main() {
     check('Prognose: Zusatz-kcal ~30 % Fett / ~70 % KH (je ±9 kcal Rundung)', Math.abs(dF - 0.3 * LAUF_KCAL) <= 9 && Math.abs(dC - 0.7 * LAUF_KCAL) <= 9 && m.forecast.protein === m.protein, { dF, dC });
     const u = await ui(page);
     const lbl = v => ` · mit geplantem Lauf ~${de(v)} g (Prognose)`;
-    check('Prognose: KH-/Fett-Kachel mit Prognose', u.kh === `Ziel ${de(m.carbs)} g Kohlenhydrate${lbl(m.forecast.carbs)}` && u.fett === `Ziel ${de(m.fat)} g Fett${lbl(m.forecast.fat)}`, u);
+    check('Prognose: KH-/Fett-Kachel mit Prognose (KH 064: "mind.")', u.kh === `mind. ${de(m.carbs)} g Kohlenhydrate · mit geplantem Lauf mind. ~${de(m.forecast.carbs)} g (Prognose)` && u.fett === `Ziel ${de(m.fat)} g Fett${lbl(m.forecast.fat)}`, u);
     check('Prognose: Protein-Kachel mit Prognose nur, wenn Prognose-Protein hoeher', m.forecast.protein > m.protein ? u.p.endsWith(lbl(m.forecast.protein)) : !u.p.includes('Prognose'), u.p);
     check('Prognose: kcal-Kachel = Ist', u.kachel === `Ziel ${de(m.kcalGoal)} kcal`, u.kachel);
     const nFc = (u.makro.match(/Prognose/g) || []).length;
@@ -183,7 +185,7 @@ async function main() {
     check(`heute 800 kcal < 50 % von ${g} kcal, Fett 45 % -> kein Hinweis`, 800 < 0.5 * g && t.fatHint.display === 'none' && t.fatHint.text === '', t.fatHint);
     await page.evaluate(() => window.changeDate(-1)); await page.waitForTimeout(250);
     const y = await ui(page);
-    check('Vortag 36 % -> "Fettanteil 36 % (über 35 %)"', y.fatHint.display === 'block' && y.fatHint.text === 'Fettanteil 36 % (über 35 %)', y.fatHint);
+    check('Vortag 36 % -> 064: kein Hinweis mehr (Schwelle 40 %)', y.fatHint.display === 'none' && y.fatHint.text === '', y.fatHint);
     if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/040a-fetthinweis-vortag.png' });
     const ym = await state(page, '2026-11-18');
     check('Vortag: Ziele/Farben unberuehrt vom Hinweis (Ziele = Modell)', ym.m.fat === refG(ym.g, W).fat, ym.m);
@@ -199,7 +201,7 @@ async function main() {
     await page.evaluate(() => window.switchTab('ernaehrung')); await page.waitForTimeout(200);
     const g = (await state(page)).g.total;
     const t = await ui(page);
-    check(`heute 2.000 kcal >= 50 % von ${g} kcal, Fett 40,5 % -> Hinweis "Fettanteil heute 41 % (über 35 %)"`, 2000 >= 0.5 * g && t.fatHint.display === 'block' && t.fatHint.text === 'Fettanteil heute 41 % (über 35 %)', t.fatHint);
+    check(`heute 2.000 kcal >= 50 % von ${g} kcal, Fett 40,5 % -> Hinweis "Fettanteil heute 41 % (über 40 %)"`, 2000 >= 0.5 * g && t.fatHint.display === 'block' && t.fatHint.text === 'Fettanteil heute 41 % (über 40 %)', t.fatHint);
     if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/040a-fetthinweis-heute.png' });
     await page.close();
   }
@@ -222,7 +224,7 @@ async function main() {
       try { return window.calcMacroGoals('2026-11-18'); } finally { window.calcHistoricalKcalGoal = orig; }
     });
     const q = ref(2661, 512, W);
-    check('Basis 2.400 + Schritte 261 / Aktivitaet 512 -> wie Basis 2.661 / 512 (150 / 115 / 385)', r.baseKcal === 2661 && r.activityKcal === 512 && r.protein === q.protein && r.fat === q.fat && r.carbs === q.carbs && r.fat === 115 && r.carbs === 385, r);
+    check('040a (18.11.): Basis 2.400 + Schritte 261 / Aktivitaet 512 -> wie Basis 2.661 / 512 (150 / 115 / 385)', r.model === 'hybrid_040a' && r.baseKcal === 2400 && r.dailyKcal === 261 && r.activityKcal === 512 && r.protein === q.protein && r.fat === q.fat && r.carbs === q.carbs && r.fat === 115 && r.carbs === 385, r);
     await page.close();
   }
 

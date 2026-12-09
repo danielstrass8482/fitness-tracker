@@ -81,7 +81,22 @@ Alle Formeln außer den Alltagsschritten skalieren linear mit dem Körpergewicht
   Bei 5,5 km/h in der Ebene wären es weniger kcal je Schritt. Je kg mehr Gewicht steigt der Wert linear,
   der Alltagswert 0,04 nicht.
 
-## 5. Makroziele (040a Hybridmodell, Daniel 24.11.2026 19:59) – `calcMacroGoals(date)` / `macroSplit({baseKcal, activityKcal, weight})`
+## 5a. Makroziele ab 09.12.2026: `hybrid_064` (Daniel 09.12.2026 09:42)
+
+- Gilt für Tage ≥ `MACRO_064_VALID_FROM` = 2026-12-09 (Release-Tag zählt voll); Tage davor rechnen weiter
+  mit `hybrid_040a` (Abschnitt 5) – auch bei Snapshot-Neuberechnung/Backfill, keine Rückrechnung.
+  Modellwahl: `macroModelForDate(date)`; `macroSplit({baseKcal, dailyKcal, activityKcal, weight, model})`.
+- Aus `calcHistoricalKcalGoal(date)` (unverändert): base, daily, activity getrennt.
+- Protein unverändert. Fett F = round((33 % × base + 50 % × (daily + activity)) / 9);
+  KH C = max(0, round((total − 4P − 9F) / 4)); Summe ±2 kcal.
+- Kontrollwerte (Spezifikation): 08.12. (2.286/732/1.009) → 150/181/450; 24.11. (2.290/446/1.049) → 150/167/421;
+  26.11. (2.288/433/0) → 150/108/287. Prognose: +900 kcal geplant → +50 g Fett, +112 g KH.
+- Anzeige (alle Tage): KH als Mindestziel „mind. X g“ (Kachel, Tagebuch-Zeile, Prognose „mit geplantem Lauf
+  mind. ~X g (Prognose)“), Farbe `KPI_RULES.kh` = floor 1,0 (grün ab Ziel, darüber kein Warnhinweis);
+  Fett-Hinweis-Schwelle 40 % (vorher 35 %). Snapshot `makro_modell` je Datum (`m.model`).
+- Konstanten: `MACRO_MODEL` ('hybrid_064'), `MACRO_MODEL_040A`, `MACRO_064_VALID_FROM`, `MACRO_EXTRA_FAT_SHARE_064`.
+
+## 5. Makroziele (040a Hybridmodell, Daniel 24.11.2026 19:59) – gilt bis 08.12.2026 – `calcMacroGoals(date)` / `macroSplit({baseKcal, activityKcal, weight})`
 
 - Aus `calcHistoricalKcalGoal(date)` (unverändert): Basis B = `base + daily` (Grundumsatz-Basis +
   Alltagsschritte), Aktivität A = `activity` (Trainings), G = B + A = `total`.
@@ -95,7 +110,7 @@ Alle Formeln außer den Alltagsschritten skalieren linear mit dem Körpergewicht
   90 kg, A 0 → 162/98/283.
 - Makro-Prognose (nur heute, offene Plan-Einheiten, `plannedOpenUnitsKcal`): Zusatz-kcal zählen als
   Aktivität (30 % Fett / 70 % KH); nur Anzeige und Snapshot-Zusatzfelder, `goal_*` bleiben Ist.
-- Snapshot-Feld `makro_modell` = `'hybrid_040a'` (Konstante `MACRO_MODEL`); Connector
+- Snapshot-Feld `makro_modell` = `'hybrid_040a'` (bis 08.12.2026; seit 064 Konstante `MACRO_MODEL_040A`); Connector
   `views.daily_summary.makro_modell` liest es (Migration 019), ohne Feld Datums-Rückfall wie 018.
 - Fett-Hinweis (nur Anzeige): „Fettanteil [heute] X % (über 35 %)“, wenn 9 × Fett / aufgenommene kcal
   > 35 %; vergangene Tage immer, heute erst ab 50 % des Kalorienziels erfasst.
@@ -104,7 +119,7 @@ Alle Formeln außer den Alltagsschritten skalieren linear mit dem Körpergewicht
   `MACRO_FAT_HINT_TODAY_MIN_LOGGED`.
 - Modelle nach Zeitraum (`makro_modell`): `fix_027` 21.–23.11.2026 (Protein 150 g / Fett 100 g fix,
   KH = Rest, mind. 3 g/kg, Prognose 100 % KH); `prozent_040` 24.11.2026 (Protein 20 % des Ziels,
-  mind. 1,8 g/kg, Fett 33 %, KH 47 %/Rest); `hybrid_040a` ab Release 040a.
+  mind. 1,8 g/kg, Fett 33 %, KH 47 %/Rest); `hybrid_040a` ab Release 040a bis 08.12.2026; `hybrid_064` ab 09.12.2026 (5a).
 - `settings.proteinGoal/fatGoal/carbsGoal` bleiben im Dokument,
   werden nicht mehr verwendet; Eingabefelder und „Makro-Vorschlag“ in den Einstellungen entfernt.
 - Gesättigte Fettsäuren: nicht erfasst (weder `foods`, `logEntries`, OFF-Import noch

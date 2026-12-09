@@ -44,6 +44,7 @@ const TESTS = [
   { file: 'run-063a-auswertung-uebersicht-plan.js', args: [] },
   { file: 'run-064-makro-haelfte.js', args: [] },
   { file: 'run-066a-memo.js', args: [] },
+  { file: 'run-066b-sdk13-start.js', args: [] },
 ];
 
 function statusFor(code) {

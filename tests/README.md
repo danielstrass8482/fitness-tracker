@@ -190,3 +190,8 @@ zusätzliche Nutzen einer zweiten, entfernten Ausführung ist bei einer Ein-Pers
 - `run-060a-vorschlag-kg.js` (Aufgabe 060a): Tagescheck-Planvorschlag und `gewichtKg` – Prompt und
   `plan_heute` kennen das Feld, Originalgewicht derselben Übung (typ + variant) bleibt erhalten, ein
   anderes Gewicht gilt, "In Plan übernehmen" schreibt es mit. KI gestubbt.
+
+- `run-066b-sdk13-start.js` (066b, Firebase JS SDK 13.4.0): Vollstart + Szenarien Start/Übersicht/Tagebuch/Plan/
+  Lauf-Auswertung/Tagescheck-Karte, Konsolenfehler 0, kein alert/confirm, Schreibzugriffe geblockt und mit
+  Pfad/Feldnamen protokolliert, Lesezähler je Pfad (`window.__TEST_READS__`). Standard synthetisch; Echtdaten-Lauf
+  mit `STORE_JSON=<datei>` (read-only aus Firestore-REST gezogen, nicht committen), `INDEX_HTML`, `SHOT_DIR`.

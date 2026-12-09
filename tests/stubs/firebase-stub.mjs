@@ -96,6 +96,9 @@ export async function getDocs(ref) {
   await simulateReadLatency();
   const store = ensureStore();
   const rows = applyConstraints(store[ref.path] || [], ref.constraints);
+  // 066b: Lesezaehler (Query-Aufrufe + gelieferte Dokumente je Pfad), nur Protokoll, Verhalten unveraendert
+  const rc = (window.__TEST_READS__ = window.__TEST_READS__ || {});
+  const e = (rc[ref.path] = rc[ref.path] || { calls: 0, docs: 0 }); e.calls++; e.docs += rows.length;
   return {
     forEach(cb) { rows.forEach(r => cb({ id: r.id, data: () => r.data })); },
     docs: rows.map(r => ({ id: r.id, data: () => r.data })),
@@ -113,6 +116,7 @@ export async function getDoc(ref) {
     throw new Error('getDoc gestubbt als fehlgeschlagen (__TEST_FAIL_PATHS__): ' + ref.path);
   }
   (window.__TEST_DOC_READS__ = window.__TEST_DOC_READS__ || []).push(ref.path); // 063: Einzel-Reads protokollieren
+  { const rc = (window.__TEST_READS__ = window.__TEST_READS__ || {}); const e = (rc[ref.path] = rc[ref.path] || { calls: 0, docs: 0 }); e.calls++; e.docs += 1; } // 066b
   const store = ensureStore();
   const segs = ref.path.split('/');
   const id = segs.pop();

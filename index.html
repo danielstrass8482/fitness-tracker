@@ -2135,7 +2135,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-09 09:54';
+    const APP_BUILD = '2026-12-09 11:50';
     console.info('Fuelofit Build:', APP_BUILD);
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
@@ -2329,7 +2329,7 @@
       const next = {};
       snap.forEach(d => { next[d.id] = d.data(); });
       ouraDaily = next;
-      window.ouraDaily = ouraDaily;
+      window.ouraDaily = ouraDaily; bumpDataVersion();
       // 024 Teil A: zentrale Stelle nach JEDEM Oura-Datenstand-Update (Start/Hintergrund-loadAllData,
       // tryOuraAutoSync, manueller Sync, Backfill) - egal über welchen Weg die Daten kommen.
       try { startPendingDailyCheckIfReady('oura_complete'); } catch (e) { console.warn('Pending-Tagescheck-Start fehlgeschlagen:', e); }
@@ -2375,18 +2375,18 @@
       const nextDaily = {};
       dailySnap.forEach(d => { nextDaily[d.id] = d.data(); });
       garminDailyByDate = nextDaily;
-      window.garminDailyByDate = garminDailyByDate;
+      window.garminDailyByDate = garminDailyByDate; bumpDataVersion();
 
       const nextActivities = [];
       actSnap.forEach(d => nextActivities.push({ id: d.id, ...d.data() }));
       garminActivitiesAll = nextActivities;
-      window.garminActivitiesAll = garminActivitiesAll;
+      window.garminActivitiesAll = garminActivitiesAll; bumpDataVersion();
       garminActivityCutoff = computeGarminActivityCutoff(garminActivitiesAll);
 
       const nextHidden = new Set();
       hiddenSnap.forEach(d => nextHidden.add(d.id));
       garminHiddenIds = nextHidden;
-      window.garminHiddenIds = garminHiddenIds;
+      window.garminHiddenIds = garminHiddenIds; bumpDataVersion();
 
       const nextUnlinked = new Set();
       linksSnap.forEach(d => { if (d.data()?.unlinked) nextUnlinked.add(d.id); });
@@ -2570,6 +2570,32 @@
       return { links, unclearIds };
     }
 
+    // 066a K2: Memo für die heißen Berechnungen (getEffectiveTrainingEntries ~11x, calcHistoricalKcalGoal ~9x
+    // je Render). Gültig nur innerhalb eines synchronen Tasks (Microtask-Leerung) UND solange dataVersion
+    // und die Referenz-/Längen-Signatur der Eingangsdaten gleich bleiben. dataVersion wird an jeder
+    // Schreib-/Ladestelle von trainingEntries/Garmin/Oura/Plan/Einstellungen erhöht (bumpDataVersion);
+    // die Signatur fängt zusätzlich Zuweisungen/push/filter ohne Bump ab. Keine Formeländerung.
+    let dataVersion = 0;
+    const calcMemo = { eff: null, effSig: '', goals: new Map(), goalSig: '', clearQueued: false };
+    function clearCalcMemo() { calcMemo.eff = null; calcMemo.effSig = ''; calcMemo.goals.clear(); calcMemo.goalSig = ''; calcMemo.clearQueued = false; }
+    function bumpDataVersion() { dataVersion++; clearCalcMemo(); }
+    window.bumpDataVersion = bumpDataVersion;
+    function scheduleCalcMemoClear() {
+      if (calcMemo.clearQueued) return;
+      calcMemo.clearQueued = true;
+      Promise.resolve().then(clearCalcMemo);
+    }
+    const memoIds = new WeakMap(); let memoIdSeq = 0;
+    function memoRefId(o) { if (o === null || typeof o !== 'object') return String(o); let i = memoIds.get(o); if (!i) { i = ++memoIdSeq; memoIds.set(o, i); } return i; }
+    function effMemoSig() {
+      return [dataVersion, memoRefId(trainingEntries), trainingEntries.length, memoRefId(garminActivitiesAll), garminActivitiesAll.length,
+        memoRefId(garminHiddenIds), garminHiddenIds.size, memoRefId(trainingPlan)].join('|');
+    }
+    function goalMemoSig() {
+      const s = settings || {};
+      return [effMemoSig(), memoRefId(settings), s.height, s.gender, s.birthday, s.age, s.weight, memoRefId(ouraDaily), memoRefId(garminDailyByDate), memoRefId(dayLogs), memoRefId(planWeekPlans)].join('|');
+    }
+
     // Einzige Stelle, die trainingEntries (echte Firestore-Dokumente, unverändert) mit den live aus
     // Garmin gelesenen Aktivitäten zusammenführt: + sichtbare (nicht ausgeblendete) Garmin-Aktivitäten
     // als virtuelle Einträge, − die dazu passenden gfit_-Einträge (±5 Min.), − strength_training-
@@ -2579,6 +2605,13 @@
     // NICHT wieder ein, beide bleiben aus (Korrektur 3, 01.11.2026). Alle Lese-/Render-Pfade (Übersicht,
     // Trainingsliste, Tagesbilanz, Wochenansicht) nutzen diese Funktion statt trainingEntries direkt.
     function getEffectiveTrainingEntries() {
+      const sig = effMemoSig();
+      if (calcMemo.eff && calcMemo.effSig === sig) return calcMemo.eff;
+      const result = computeEffectiveTrainingEntries();
+      calcMemo.eff = result; calcMemo.effSig = sig; scheduleCalcMemoClear();
+      return result;
+    }
+    function computeEffectiveTrainingEntries() {
       const suppressedGfitIds = new Set();
       const suppressedGarminActivityIds = new Set();
       const unclearActivityIds = new Set();
@@ -2813,7 +2846,7 @@
         if (cachedTraining?.length) {
           trainingEntries = cachedTraining;
           dayLogs = trainingEntries.filter(e => e.typ === 'tageslog');
-          window.trainingEntries = trainingEntries;
+          window.trainingEntries = trainingEntries; bumpDataVersion();
           window.dayLogs = dayLogs;
           updateTrainingTypeSelect(); // Custom-Arten aus dem Cache vor dem Netz-Load anzeigen
           hasCache = true;
@@ -2825,22 +2858,22 @@
         if (cachedOuraDaily?.length) {
           ouraDaily = {};
           for (const d of cachedOuraDaily) { if (d.date) ouraDaily[d.date] = d; }
-          window.ouraDaily = ouraDaily;
+          window.ouraDaily = ouraDaily; bumpDataVersion();
         }
         if (cachedOuraStatus) { ouraStatus = cachedOuraStatus; window.ouraStatus = ouraStatus; }
         if (cachedGarminDaily?.length) {
           garminDailyByDate = {};
           for (const d of cachedGarminDaily) { if (d.date) garminDailyByDate[d.date] = d; }
-          window.garminDailyByDate = garminDailyByDate;
+          window.garminDailyByDate = garminDailyByDate; bumpDataVersion();
         }
         if (cachedGarminActivities?.length) {
           garminActivitiesAll = cachedGarminActivities;
-          window.garminActivitiesAll = garminActivitiesAll;
+          window.garminActivitiesAll = garminActivitiesAll; bumpDataVersion();
           garminActivityCutoff = computeGarminActivityCutoff(garminActivitiesAll);
         }
         if (Array.isArray(cachedGarminHidden)) {
           garminHiddenIds = new Set(cachedGarminHidden);
-          window.garminHiddenIds = garminHiddenIds;
+          window.garminHiddenIds = garminHiddenIds; bumpDataVersion();
         }
         if (Array.isArray(cachedGarminUnlinked)) {
           garminUnlinkedIds = new Set(cachedGarminUnlinked);
@@ -3079,7 +3112,7 @@
         trainingSnap.forEach(d => freshTrainingEntries.push(d.data()));
         trainingEntries = mergeTrainingEntriesPreservingSteps(freshTrainingEntries, trainingEntries);
         dayLogs = trainingEntries.filter(e => e.typ === 'tageslog');
-        window.trainingEntries = trainingEntries;
+        window.trainingEntries = trainingEntries; bumpDataVersion();
         window.dayLogs = dayLogs;
         entriesLoadedAt = Date.now(); // zählt für die Tab-Wechsel-Drosselung (siehe tabSyncRecentEntries)
 
@@ -3209,6 +3242,15 @@
     window.getDisplaySchritteForDate = getDisplaySchritteForDate;
 
     window.calcHistoricalKcalGoal = function calcHistoricalKcalGoal(date, allDayLogs, allTrainingEntries) {
+      // 066a K2: nur der Standardaufruf (ohne eigene Listen) wird gememot; Ergebnis als Kopie.
+      if (allDayLogs !== undefined || allTrainingEntries !== undefined) return calcHistoricalKcalGoalRaw(date, allDayLogs, allTrainingEntries);
+      const sig = goalMemoSig();
+      if (calcMemo.goalSig !== sig) { calcMemo.goals.clear(); calcMemo.goalSig = sig; }
+      let g = calcMemo.goals.get(date);
+      if (!g) { g = calcHistoricalKcalGoalRaw(date); calcMemo.goals.set(date, g); scheduleCalcMemoClear(); }
+      return { ...g };
+    };
+    function calcHistoricalKcalGoalRaw(date, allDayLogs, allTrainingEntries) {
       try {
         const s = settings;
         const height = s?.height;
@@ -5607,7 +5649,7 @@
     window.applyZoom = async function(val) {
       document.getElementById('barcode-zoom-label').textContent = parseFloat(val).toFixed(1) + '×';
       if (videoTrack) {
-        try { await videoTrack.applyConstraints({ advanced: [{ zoom: parseFloat(val) }] }); } catch(e) {}
+        try { await videoTrack.applyConstraints({ advanced: [{ zoom: parseFloat(val) }] }); } catch(e) { console.warn('Kamera-Zoom setzen fehlgeschlagen:', e); }
       }
     };
 
@@ -5680,7 +5722,7 @@
                 lastCode = codes[0].rawValue;
                 await lookupBarcode(lastCode);
               }
-            } catch(e) {}
+            } catch(e) { console.warn('Barcode-Erkennung (Frame) fehlgeschlagen:', e); }
             barcodeAnimFrame = requestAnimationFrame(scan);
           };
           video.onloadedmetadata = () => { barcodeAnimFrame = requestAnimationFrame(scan); };
@@ -5716,7 +5758,7 @@
     window.stopBarcodeScanner = function() {
       if (barcodeStream) { barcodeStream.getTracks().forEach(t => t.stop()); barcodeStream = null; }
       if (barcodeAnimFrame) { cancelAnimationFrame(barcodeAnimFrame); barcodeAnimFrame = null; }
-      if (typeof Quagga !== 'undefined') { try { Quagga.stop(); } catch(e) {} }
+      if (typeof Quagga !== 'undefined') { try { Quagga.stop(); } catch(e) { console.warn('Quagga.stop fehlgeschlagen:', e); } }
       videoTrack = null; torchOn = false;
       document.getElementById('barcode-container').style.display = 'none';
       document.getElementById('barcode-zoom-control').style.display = 'none';
@@ -6909,7 +6951,7 @@
     // Bricht eine laufende Animation sofort ab (kein onfinish/oncancel-Nachlauf zählt noch, siehe
     // Wächter in runSlideAnimation) – von einer neuen Geste oder einem Pfeil-Tipp benutzt (E).
     function cancelActiveSlideAnim() {
-      if (slideActiveAnim) { try { slideActiveAnim.cancel(); } catch(e) {} }
+      if (slideActiveAnim) { try { slideActiveAnim.cancel(); } catch(e) { console.warn('Slide-Animation abbrechen fehlgeschlagen:', e); } }
       slideActiveAnim = null;
       cancelSlideSafetyTimer();
     }
@@ -6949,7 +6991,7 @@
       ], { duration: durationMs, easing, fill: 'none' });
       slideOffset = toPx;
       slideActiveAnim = anim;
-      slideSafetyTimer = setTimeout(() => { try { anim.cancel(); } catch(e) {} }, durationMs + 200);
+      slideSafetyTimer = setTimeout(() => { try { anim.cancel(); } catch(e) { console.warn('Slide-Animation (Sicherheits-Timer) abbrechen fehlgeschlagen:', e); } }, durationMs + 200);
       const done = () => {
         if (slideActiveAnim !== anim) return; // von einer neueren Animation/Geste bereits abgelöst
         cancelSlideSafetyTimer();
@@ -7121,13 +7163,6 @@
 
     // Sicherheit (I): Wird die Seite/App in den Hintergrund gelegt, während gezogen oder animiert
     // wird, sofort sauber zurücksetzen statt auf das (evtl. verzögerte) Animationsereignis zu warten.
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && (slideDrag || slideActiveAnim || slideExitRunning)) {
-        slideExitRunning = false;
-        resetSlideInstantly();
-      }
-    });
-
     // Aktiviert einen Unter-Tab wie ein Klick auf seinen Button (Leiste + Panel + Render-Folgen),
     // damit alle Wege, die einen Unter-Tab setzen, dieselbe Logik benutzen (016e).
     function activateSubtab(tabContentEl, subtabName) {
@@ -7463,7 +7498,7 @@
         const idx = oldEntry ? trainingEntries.findIndex(e => String(e.id) === editId) : -1;
         if (idx >= 0) trainingEntries[idx] = toSave;
         else trainingEntries.push(toSave);
-        window.trainingEntries = trainingEntries;
+        window.trainingEntries = trainingEntries; bumpDataVersion();
         saveToCache();
         if (oldEntry) setTrainingEditMode(null);
 
@@ -7517,7 +7552,7 @@
           trainingEntries.push(entry);
         }
         dayLogs = trainingEntries.filter(e => e.typ === 'tageslog');
-        window.trainingEntries = trainingEntries;
+        window.trainingEntries = trainingEntries; bumpDataVersion();
         window.dayLogs = dayLogs;
         saveToCache();
 
@@ -7896,7 +7931,7 @@
       try {
         await setDoc(doc(db, 'users', userId, 'garminHidden', String(activityId)), { hiddenAt: new Date().toISOString() });
         garminHiddenIds.add(String(activityId));
-        window.garminHiddenIds = garminHiddenIds;
+        window.garminHiddenIds = garminHiddenIds; bumpDataVersion();
         renderTrainingHistory();
         renderFoodLog();
         renderDataStats();
@@ -7910,7 +7945,7 @@
       try {
         await deleteDoc(doc(db, 'users', userId, 'garminHidden', String(activityId)));
         garminHiddenIds.delete(String(activityId));
-        window.garminHiddenIds = garminHiddenIds;
+        window.garminHiddenIds = garminHiddenIds; bumpDataVersion();
         renderTrainingHistory();
         renderFoodLog();
         renderDataStats();
@@ -8239,7 +8274,7 @@
         await deleteDoc(doc(userTrainingCol(), String(id)));
         trainingEntries = trainingEntries.filter(e => e.id !== id);
         dayLogs = trainingEntries.filter(e => e.typ === 'tageslog');
-        window.trainingEntries = trainingEntries;
+        window.trainingEntries = trainingEntries; bumpDataVersion();
         window.dayLogs = dayLogs;
         saveToCache();
         // Gelöschter Eintrag war gerade im Formular → Bearbeiten-Modus beenden (sonst würde er neu angelegt)
@@ -8328,7 +8363,7 @@
         const docSnap = await getDoc(docRef);
 
         if (docSnap.exists()) {
-          settings = { ...settings, ...docSnap.data() };
+          settings = { ...settings, ...docSnap.data() }; bumpDataVersion();
           delete settings.anthropicApiKey; // Altfeld (005c2): KI läuft nur noch über anthropicProxy
         }
 
@@ -8460,7 +8495,7 @@
       if (idx >= 0) trainingEntries[idx] = { ...trainingEntries[idx], weight, datum: todayStr, typ: 'tageslog' };
       else trainingEntries.push({ id, datum: todayStr, typ: 'tageslog', weight });
       dayLogs = trainingEntries.filter(e => e.typ === 'tageslog');
-      window.trainingEntries = trainingEntries;
+      window.trainingEntries = trainingEntries; bumpDataVersion();
       window.dayLogs = dayLogs;
     }
 
@@ -8827,7 +8862,7 @@
     }
     async function persistSubjectiveStatusHistory() {
       await setDoc(userSubjectiveStatusDoc(), { history: subjectiveStatusHistory });
-      cachePut('subjectiveStatusHistory', subjectiveStatusHistory).catch(() => {});
+      cachePut('subjectiveStatusHistory', subjectiveStatusHistory).catch(e => console.warn('Cache schreiben fehlgeschlagen:', e));
     }
 
     // Protokolliert JEDEN tatsächlichen Tagescheck-KI-Call (Teil B, Zähler-Vorgabe) - eigene, rein
@@ -8907,7 +8942,7 @@
           const pending = { date: todayStr, statusPending: true, createdAtMs: Date.now() };
           dailyCheckState = pending;
           try { await setDoc(doc(userDailyCheckCol(), todayStr), pending); } catch (e) { console.error('Status (pending) speichern fehlgeschlagen:', e); }
-          cachePut('dailyCheck_' + todayStr, pending).catch(() => {});
+          cachePut('dailyCheck_' + todayStr, pending).catch(e => console.warn('Cache schreiben fehlgeschlagen:', e));
         }
       } finally {
         dailyCheckCommitting = false;
@@ -9518,7 +9553,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         if (toSave.planSuggestion) toSave.suggestionStatus = 'offen';
         await setDoc(doc(userDailyCheckCol(), todayStr), toSave);
         dailyCheckState = toSave;
-        cachePut('dailyCheck_' + todayStr, toSave).catch(() => {});
+        cachePut('dailyCheck_' + todayStr, toSave).catch(e => console.warn('Cache schreiben fehlgeschlagen:', e));
         renderTrainingPlan(); // falls Plan-Tab offen: neuen Vorschlag sofort zeigen (Teil B)
       } catch (e) {
         console.error('Tagescheck-Generierung fehlgeschlagen:', e);
@@ -9531,7 +9566,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         };
         dailyCheckState = errState;
         window.__lastDailyCheckError = errState.lastError;
-        cachePut('dailyCheck_' + todayStr, errState).catch(() => {}); // Cache verhindert Auto-Retry-Spam am selben Gerät
+        cachePut('dailyCheck_' + todayStr, errState).catch(e => console.warn('Cache schreiben fehlgeschlagen:', e)); // Cache verhindert Auto-Retry-Spam am selben Gerät
         try { await setDoc(doc(userDailyCheckCol(), todayStr), errState); } catch (e2) { console.error('Fehler-Status in Firestore speichern fehlgeschlagen:', e2); }
       } finally {
         dailyCheckGenerating = false;
@@ -9623,10 +9658,6 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         if (cardWasPending) { ouraAutoSyncInProgress = false; renderDailyCheckCard(); }
       }
     }
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') tryOuraAutoSync('visible');
-    });
-
     // Lebenszyklus beim App-Start: dailyCheckState wurde bereits in loadFromCache() gesetzt, falls ein
     // Cache-Eintrag für heute existiert (gleicher erster Render wie der Rest der Übersicht, kein
     // erneutes Lesen hier). Firestore bleibt die verbindliche Quelle – nur aktualisieren/neu rendern,
@@ -9642,7 +9673,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
           const fromFirestore = fsSnap.data();
           if (JSON.stringify(fromFirestore) !== JSON.stringify(dailyCheckState)) {
             dailyCheckState = fromFirestore;
-            cachePut('dailyCheck_' + todayStr, fromFirestore).catch(() => {});
+            cachePut('dailyCheck_' + todayStr, fromFirestore).catch(e => console.warn('Cache schreiben fehlgeschlagen:', e));
             renderDailyCheckCard();
           }
           // Heute wurde bereits eine Statusentscheidung committet, aber der Call wartet noch auf
@@ -9886,7 +9917,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       const older = trainingEntries.filter(e => !(e.datum >= sinceStr));
       trainingEntries = older.concat(merged);
       dayLogs = trainingEntries.filter(e => e.typ === 'tageslog');
-      window.trainingEntries = trainingEntries;
+      window.trainingEntries = trainingEntries; bumpDataVersion();
       window.dayLogs = dayLogs;
     }
     function recentReloadSinceStr() {
@@ -9965,10 +9996,6 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       autoSyncGarmin(grund);
       startGarminPollTimer();
     }
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') handleGarminResumeTrigger('visible');
-      else stopGarminPollTimer();
-    });
     window.addEventListener('focus', () => handleGarminResumeTrigger('focus'));
     window.addEventListener('pageshow', () => handleGarminResumeTrigger('pageshow'));
     document.addEventListener('resume', () => handleGarminResumeTrigger('resume'));
@@ -10567,7 +10594,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       try {
         const current = await fetchPlanVersion(monday);
         if (current) {
-          trainingPlan = current.plan;
+          trainingPlan = current.plan; bumpDataVersion();
           trainingPlanFrom = current.from;
           return;
         }
@@ -10581,11 +10608,11 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
             updatedAt: legacySnap.data().updatedAt || new Date().toISOString(),
             migratedFrom: 'settings/trainingplan'
           });
-          trainingPlan = plan;
+          trainingPlan = plan; bumpDataVersion();
           trainingPlanFrom = monday;
           console.log('Trainingsplan nach trainingplans/' + monday + ' migriert');
         } else {
-          trainingPlan = {};
+          trainingPlan = {}; bumpDataVersion();
           trainingPlanFrom = null;
         }
       } catch (err) {
@@ -10611,11 +10638,11 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       try {
         const v = await fetchPlanVersion(monday);
         // Vergangene Versionen ändern sich nie (gespeichert wird nur der aktuelle Montag) → dauerhaft cachebar
-        planWeekPlans[monday] = v || { plan: {}, from: null };
+        planWeekPlans[monday] = v || { plan: {}, from: null }; bumpDataVersion();
         cachePut('trainingplan_weeks', planWeekPlans);
       } catch (err) {
         console.warn('Plan-Version laden fehlgeschlagen:', err);
-        planWeekPlans[monday] = { plan: {}, from: null, error: true };
+        planWeekPlans[monday] = { plan: {}, from: null, error: true }; bumpDataVersion();
       } finally {
         planWeekLoading.delete(monday);
         renderTrainingPlan(true);
@@ -10654,7 +10681,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       let changed = false;
       for (const key of Object.keys(planWeekPlans)) {
         if (key >= monday && (!planWeekPlans[key]?.from || planWeekPlans[key].from < monday)) {
-          delete planWeekPlans[key];
+          delete planWeekPlans[key]; bumpDataVersion();
           changed = true;
         }
       }
@@ -10721,10 +10748,10 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
             }
           });
         }
-        trainingPlan = planForX; trainingPlanFrom = X;
+        trainingPlan = planForX; bumpDataVersion(); trainingPlanFrom = X;
         cachePut('trainingplan', trainingPlan); cachePut('trainingplan_from', trainingPlanFrom);
       } else {
-        planWeekPlans[X] = { plan: planForX, from: X };
+        planWeekPlans[X] = { plan: planForX, from: X }; bumpDataVersion();
         cachePut('trainingplan_weeks', planWeekPlans);
       }
       return { writes, planForX };
@@ -10758,7 +10785,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         for (const w of writes) {
           if (w.isNewDoc) await deleteDoc(doc(userPlanCol(), w.monday));
           else await setDoc(doc(userPlanCol(), w.monday), { ...w.previousPlan, datum: w.monday, updatedAt: new Date().toISOString() });
-          delete planWeekPlans[w.monday];
+          delete planWeekPlans[w.monday]; bumpDataVersion();
           if (w.monday === planCurrentMonday()) touchesCurrentWeek = true;
           if (!minMonday || w.monday < minMonday) minMonday = w.monday;
         }
@@ -11043,7 +11070,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     async function persistDailyCheckStateAndRerender(errorContext) {
       try {
         await setDoc(doc(userDailyCheckCol(), dailyCheckState.date), dailyCheckState);
-        cachePut('dailyCheck_' + dailyCheckState.date, dailyCheckState).catch(() => {});
+        cachePut('dailyCheck_' + dailyCheckState.date, dailyCheckState).catch(e => console.warn('Cache schreiben fehlgeschlagen:', e));
       } catch (e) {
         console.error(errorContext + ' fehlgeschlagen:', e);
       }
@@ -12718,7 +12745,7 @@ Regeln:
       try {
         await setDoc(doc(userTrainingCol(), String(entry.id)), entry);
         trainingEntries.push(entry);
-        window.trainingEntries = trainingEntries;
+        window.trainingEntries = trainingEntries; bumpDataVersion();
         saveToCache();
         closePlanComplete();
         renderFoodLog();          // Kalorienziel + Aktivitäten
@@ -12738,7 +12765,7 @@ Regeln:
       try {
         await deleteDoc(doc(userTrainingCol(), String(entryId)));
         trainingEntries = trainingEntries.filter(e => String(e.id) !== String(entryId));
-        window.trainingEntries = trainingEntries;
+        window.trainingEntries = trainingEntries; bumpDataVersion();
         saveToCache();
         renderFoodLog();
         renderTrainingHistory();
@@ -13346,7 +13373,7 @@ Regeln:
       cancelTimerTones(t);
       // Gespeicherte Dauer wie bisher: volle Sekunden von Start bis zur letzten Übung, Pausen eingeschlossen
       t.elapsedSec = Math.floor((now - t.startMs) / 1000);
-      t.wakeLock?.release?.().catch(() => {});
+      t.wakeLock?.release?.().catch(e => console.warn('Wake-Lock freigeben fehlgeschlagen:', e));
       t.wakeLock = null;
       t.finished = true;
       t.pausedAtMs = null;
@@ -13358,8 +13385,8 @@ Regeln:
       if (t) {
         zirkelClearWake();
         cancelTimerTones(t);
-        t.wakeLock?.release?.().catch(() => {});
-        try { t.audioCtx?.close?.().catch(() => {}); } catch (e) { /* optional */ }
+        t.wakeLock?.release?.().catch(e => console.warn('Wake-Lock freigeben fehlgeschlagen:', e));
+        try { t.audioCtx?.close?.().catch(e => console.warn('AudioContext schließen fehlgeschlagen:', e)); } catch (e) { console.warn('AudioContext schließen fehlgeschlagen:', e); }
       }
       document.getElementById('zirkel-timer-modal').style.display = 'none';
       zirkelTimerState = null;
@@ -13371,7 +13398,15 @@ Regeln:
     }
 
     // Rückkehr in den Vordergrund: Anzeige sofort aus den Zeitstempeln nachziehen (verpasste Wechsel nachholen)
+    // 066a K12: ein einziger visibilitychange-Handler, Reihenfolge wie zuvor (Slide, Oura, Garmin, Zirkel-Timer).
     document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && (slideDrag || slideActiveAnim || slideExitRunning)) {
+        slideExitRunning = false;
+        resetSlideInstantly();
+      }
+      if (document.visibilityState === 'visible') tryOuraAutoSync('visible');
+      if (document.visibilityState === 'visible') handleGarminResumeTrigger('visible');
+      else stopGarminPollTimer();
       const t = zirkelTimerState;
       if (!t || document.visibilityState !== 'visible' || t.finished || t.segIdx < 0 || t.pausedAtMs) return;
       zirkelWake();
@@ -13425,7 +13460,7 @@ Regeln:
       try {
         await setDoc(doc(userTrainingCol(), String(entry.id)), entry);
         trainingEntries.push(entry);
-        window.trainingEntries = trainingEntries;
+        window.trainingEntries = trainingEntries; bumpDataVersion();
         saveToCache();
         closeZirkelTimerModal();
         renderFoodLog();
@@ -13636,7 +13671,7 @@ Regeln:
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return null;
         const ctx = new AudioCtx();
-        ctx.resume?.().catch(() => {});
+        ctx.resume?.().catch(e => console.warn('AudioContext fortsetzen fehlgeschlagen:', e));
         const src = ctx.createBufferSource();
         src.buffer = ctx.createBuffer(1, 1, 22050);
         src.connect(ctx.destination);
@@ -14245,7 +14280,7 @@ Regeln:
           }
         }
 
-        window.trainingEntries = trainingEntries;
+        window.trainingEntries = trainingEntries; bumpDataVersion();
         saveToCache();
         renderFoodLog();
         console.log(`Migration abgeschlossen: ${done} Einträge repariert.`);
@@ -14360,7 +14395,7 @@ Regeln:
     async function finalizePreviousDaySnapshotIfNeeded() {
       const today = berlinTodayStr();
       let lastSeen = null;
-      try { lastSeen = localStorage.getItem(SNAPSHOT_LAST_SEEN_DATE_KEY); } catch (e) {}
+      try { lastSeen = localStorage.getItem(SNAPSHOT_LAST_SEEN_DATE_KEY); } catch (e) { console.warn('localStorage lesen (Snapshot-Datum) fehlgeschlagen:', e); }
       if (lastSeen && lastSeen !== today) {
         try {
           const ref = doc(db, 'users', userId, 'dailySnapshots', lastSeen);
@@ -14370,7 +14405,7 @@ Regeln:
           }
         } catch (e) { console.warn('Vortages-Snapshot (final) fehlgeschlagen:', lastSeen, e); }
       }
-      try { localStorage.setItem(SNAPSHOT_LAST_SEEN_DATE_KEY, today); } catch (e) {}
+      try { localStorage.setItem(SNAPSHOT_LAST_SEEN_DATE_KEY, today); } catch (e) { console.warn('localStorage schreiben (Snapshot-Datum) fehlgeschlagen:', e); }
     }
 
     async function afterDataLoadedForSnapshots() {

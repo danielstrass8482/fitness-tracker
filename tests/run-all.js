@@ -43,6 +43,7 @@ const TESTS = [
   { file: 'run-063-lauf-auswertung.js', args: [] },
   { file: 'run-063a-auswertung-uebersicht-plan.js', args: [] },
   { file: 'run-064-makro-haelfte.js', args: [] },
+  { file: 'run-066a-memo.js', args: [] },
 ];
 
 function statusFor(code) {

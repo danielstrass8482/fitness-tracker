@@ -119,6 +119,10 @@ Migrationen 014 und 017.
   INSERT/UPDATE auf `raw.garmin_fit_sets`, `fuelofit_ro` nur SELECT auf `views.kraft_saetze`.
   Kraft-Aktivitaeten vor dem 01.09.2026 holt der einmalige Kraft-Backfill (State-Feld
   `kraft_backfill_fertig` in `fit_backfill_state.json`) bewusst nicht.
+- **065a (09.12.2026)**: FIT-Sync zusaetzlich `street_running` → laufen, `mountain_biking`/`gravel_cycling`/
+  `indoor_cycling` → rad (nur raw.garmin_fit_* / Views; App/Firestore-Zuordnung unveraendert, dort weiter
+  "unmapped"). Archivierte Nicht-FIT-Dateien (GPX alter Fremd-Uploads) stehen als "uebersprungen"
+  (Grund "keine FIT-Datei (GPX)") im State und fehlen bewusst in raw.garmin_fit_*.
 
 **029 (Aufgabe 058, 01.12.2026)**: `views.fluessigkeit_tage` - Trinkmenge je Tag aus den geloggten Getraenken
 (`food_log_zutaten`, g = ml), Alkohol getrennt (Regel wie `alkohol_tage`), Anzeige-Ziel 35 ml/kg

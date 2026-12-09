@@ -40,7 +40,10 @@ schließt automatisch, sobald der Check wieder besteht.
 | `wetter_sync` | `wetter_sync.run_wetter_sync`, alle 15 Min | kein Fehler/429/Lock **und** keine Outdoor-Aktivität mit GPS (ab 01.05.2024) mit Ende > 6 h ohne Wetterzeile (übersprungene ausgenommen) | keine Aktivität = Erfolg |
 
 Der einmalige FIT-Rückwärts-Backfill zählt nicht für `ok`; sein Stand steht in `details`
-(`backfill_cursor_bis`, `backfill_fertig`). Einmal-Skripte (`backfill_lauf_extras_046.py`,
+(`backfill_cursor_bis`, `backfill_fertig`, `uebersprungen_gesamt`, seit 065a `backfill_stillstand_h` = Stunden seit dem
+letzten Weitersetzen des Cursors, `null` wenn fertig; `typen_nachhol_fertig`/`typen_nachhol_bis` für den einmaligen
+Nachhol-Pfad der Typen street_running/mountain_biking/gravel_cycling/indoor_cycling). Keine Alarmregel darauf –
+ein Stillstand ist in `views.job_status.details` sichtbar. Einmal-Skripte (`backfill_lauf_extras_046.py`,
 `backfill_rd_source_042.py`, `wetter_sync.py --budget …`, `sync_official.py --weight-backfill`) werden nicht überwacht.
 
 ### Nicht als eigener Job überwacht (bewusst)

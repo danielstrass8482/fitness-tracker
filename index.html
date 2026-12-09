@@ -11322,20 +11322,13 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       return map;
     }
 
-    function renderPlanWeek(container) {
-      const dates = planWeekDates(planWeekOffset);
-      const todayStr = planYmd(new Date());
-      const fmtShort = d => d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
-      const weekMonday = planYmd(dates[0]);
-      const weekPlan = planForWeek(weekMonday);
-      // Standard-Zustand neu setzen, sobald eine andere Woche angezeigt wird (Wochenwechsel oder Neuladen):
-      // aktuelle Woche → nur der heutige Tag (Berliner Zeit) offen; andere Woche → alle Tage zu.
-      if (planExpandedDaysWeek !== weekMonday) {
-        planExpandedDays = planWeekOffset === 0 ? new Set([berlinTodayStr()]) : new Set();
-        planExpandedDaysWeek = weekMonday;
-      }
-      // Wochenwechsel im Stil der gemeinsamen Datumsnavigation (.fo-datenav), siehe #shared-date-nav
-      const weekHeader = `
+    // 066c (K3): renderPlanWeek in benannte Teilschritte zerlegt (reines Refactoring, Ausgabe-HTML identisch).
+    const planFmtShortDate = d => d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+
+    // Wochenwechsel im Stil der gemeinsamen Datumsnavigation (.fo-datenav), siehe #shared-date-nav
+    function planWeekHeaderHtml(dates) {
+      const fmtShort = planFmtShortDate;
+      return `
         <div class="fo-datenav" style="margin-bottom:14px;">
           <button class="fo-iconbtn" type="button" onclick="shiftPlanWeek(-1)" aria-label="Vorherige Woche"><svg class="fo-i" aria-hidden="true"><use href="#i-chevL"/></svg></button>
           <div class="fo-datenav__label" style="flex-direction:column;gap:0;">
@@ -11344,6 +11337,179 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
           </div>
           <button class="fo-iconbtn" type="button" onclick="shiftPlanWeek(1)" aria-label="Nächste Woche"><svg class="fo-i" aria-hidden="true"><use href="#i-chevR"/></svg></button>
         </div>`;
+    }
+
+    // Linke Spalte (Haken/Rahmen) und Statuszeile einer Plan-Einheit je nach Abgleich-Ergebnis
+    function planUnitLeftAndStatus(u, e, via, matchStatus, cmp, isFuture, ds) {
+      const isReplaced = matchStatus === 'replaced';
+      const isPaused = matchStatus === 'paused';
+      const deviated = matchStatus === 'deviated';
+      let left, status = '';
+      if (isReplaced) {
+        // Original durch die (erfüllte) Vorschlags-Einheit ersetzt – weder offen/verpasst noch
+        // selbst erledigt, siehe planMatchDay/Bericht Teil B.
+        left = `<span style="width:26px;height:26px;display:inline-block;border-radius:8px;border:2px solid var(--fo-text-3);flex-shrink:0;"></span>`;
+        status = `<div style="font-size:12px;color:var(--fo-text-3);">${foIcon('chevR', 'fo-i--sm')} Ersetzt durch Vorschlag</div>`;
+      } else if (isPaused) {
+        // Einzelne Plan-Einheit besteht nur aus einer aktuell pausierten Übung (Teil 3) – zählt
+        // weder als offen noch als verpasst in der Wochenstatistik (siehe totalDone).
+        left = `<span style="width:26px;height:26px;display:inline-block;border-radius:8px;border:2px solid var(--fo-text-3);flex-shrink:0;"></span>`;
+        status = `<div style="font-size:12px;color:var(--fo-text-3);">pausiert bis ${fmtPauseUntilShort(exerciseSettings[u.typ]?.pausedUntil)}</div>`;
+      } else if (e) {
+        // Erledigt bzw. abweichend erledigt: reiner Anzeige-Haken (nicht anklickbar, Rückgängig ist
+        // der eigene Button unten) – .fo-check ohne .fo-checkhit-Wrapper, da hier keine Tippfläche nötig ist.
+        left = deviated
+          ? `<span class="fo-check is-on" style="background:var(--fo-text-2);border-color:var(--fo-text-2);">~</span>`
+          : `<span class="fo-check is-on"><svg class="fo-i fo-i--sm" aria-hidden="true"><use href="#i-check"/></svg></span>`;
+        const kcal = activityKcalForGoal(e); // Kalorienzahl nur, wenn der Eintrag ins Tagesziel zählt
+        const kcalHtml = kcal > 0 ? ` · <span style="color:var(--fo-text);">${fmt(kcal)} kcal</span>` : '';
+        const viaWord = via === 'garmin' ? 'via Garmin' : via === 'log' ? 'erfasst' : 'abgehakt';
+        if (deviated) {
+          const DONE_VERBS = { laufen: 'Gelaufen', rad: 'Gefahren', rad_ebike: 'Gefahren', gehen: 'Gegangen', wandern: 'Gewandert', schwimmen: 'Geschwommen' };
+          const fmtVal = v => cmp.kind === 'distanz' ? planFmtKm(v) : Math.round(v) + ' min';
+          const istLabel = cmp.kind === 'distanz' ? (DONE_VERBS[u.typ] || 'Ist') : 'Dauer';
+          status = `<div style="font-size:12px;color:var(--fo-text-2);">~ ${viaWord} · Geplant: ${fmtVal(cmp.plan)} · ${istLabel}: ${fmtVal(cmp.actual)}</div>`;
+          if (kcal > 0) status += `<div style="font-size:12px;color:var(--fo-text);">${fmt(kcal)} kcal</div>`;
+          if (entryStepsLabel(e.schritte)) status += `<div style="font-size:12px;color:var(--fo-text-3);">${entryStepsLabel(e.schritte)}</div>`;
+        } else {
+          const actual = [
+            e.runden > 0 ? `${e.runden} Runde${e.runden === 1 ? '' : 'n'}` : '',
+            e.distanz > 0 ? planFmtKm(parseFloat(e.distanz)) : '',
+            e.zeit || '',
+            entryStepsLabel(e.schritte)
+          ].filter(Boolean).join(' · ');
+          status = `<div style="font-size:12px;color:var(--fo-primary);">${foIcon('check', 'fo-i--sm')} ${viaWord}${actual ? ' · ' + actual : ''}${kcalHtml}</div>`;
+        }
+        if (via === 'plan') {
+          status += `<button class="fo-btn fo-btn--ghost fo-btn--sm" type="button" onclick="undoPlanUnit('${planEsc(e.id)}')" style="margin-top:4px;">Rückgängig</button>`;
+        }
+      } else if (isFuture) {
+        left = `<span style="width:26px;height:26px;display:inline-block;border-radius:8px;border:2px dashed var(--fo-line-strong);flex-shrink:0;"></span>`;
+      } else {
+        left = `<button class="fo-checkhit" type="button" onclick="openPlanComplete('${ds}','${u.id}')" aria-label="Abhaken"><span class="fo-check"></span></button>`;
+      }
+      return { left, status };
+    }
+
+    // Einzelne pausierte Übungen innerhalb eines Zirkels (Teil 3): nur grau + Badge, die Einheit
+    // selbst bleibt normal offen/erfüllbar (siehe planMatchDay, Zirkel ist dort von Schritt 4 ausgenommen).
+    function planZirkelListHtml(u, ds) {
+      return u.typ === 'zirkel' && u.uebungen?.length ? `<details style="margin-top:2px;">
+              <summary style="cursor:pointer;font-size:12px;color:var(--fo-text-3);">${u.uebungen.length} Übung${u.uebungen.length === 1 ? '' : 'en'}${u.pauseSec > 0 ? ` · ${planFmtPause(u.pauseSec)} Pause` : ''}</summary>
+              ${u.uebungen.map(x => {
+                const xPaused = isExercisePaused(x.typ, ds);
+                const badge = xPaused ? ` <span class="fo-tag" style="margin-left:4px;">pausiert bis ${fmtPauseUntilShort(exerciseSettings[x.typ]?.pausedUntil)}</span>` : '';
+                return `<div style="font-size:12px;color:var(--fo-text-3);padding:2px 0 2px 12px;${xPaused ? 'opacity:.5;' : ''}">${planUebungValueLabel(x)} ${planEsc(planUebungLabel(x))}${badge}</div>`;
+              }).join('')}
+            </details>` : '';
+    }
+
+    // Zeile(n) einer Plan-Einheit inkl. Lauf-Auswertung und Tagescheck-Vorschlagszeile
+    function planUnitRowHtml(item, ds, isFuture, todaySuggestion, suggestionMatch, planRuns) {
+      const { unit: u, entry: e, via, status: matchStatus, cmp } = item;
+      let rows = '';
+      const isZirkel = u.typ === 'zirkel';
+      const isReplaced = matchStatus === 'replaced';
+      const hasSuggestion = !!(todaySuggestion && todaySuggestion.originalUnitId === u.id);
+      const originalTag = hasSuggestion ? `<span class="fo-tag" style="margin-right:6px;">Original</span>` : '';
+      const title = originalTag + (isZirkel
+        ? `<span class="fo-tag">${typIcon('zirkel')} ${TYP_LABELS.zirkel}</span>`
+        : (typIcon(u.typ) ? typIcon(u.typ) + ' ' : '') + planEsc(planTypLabel(u.typ, u.typLabel)) + (u.variant ? ' · ' + planEsc(u.variant) : ''));
+      const target = isZirkel
+        ? [`${u.runden} Runde${u.runden === 1 ? '' : 'n'}`, `${u.dauerMin} min`, `~${fmt(planZirkelKcal(u))} kcal`].join(' · ')
+        : planTarget(u);
+      const zirkelList = planZirkelListHtml(u, ds);
+      const isPaused = matchStatus === 'paused';
+      const { left, status } = planUnitLeftAndStatus(u, e, via, matchStatus, cmp, isFuture, ds);
+      rows += `<div class="fo-row" style="align-items:flex-start;padding-top:8px;padding-bottom:8px;border-top:1px solid var(--fo-line);">
+            ${left}
+            <div class="fo-row__main">
+              <div class="fo-row__title" style="${(e || isReplaced || isPaused) ? 'opacity:.75;' : ''}">${title}</div>
+              ${target ? `<div class="fo-row__sub">${isZirkel ? '' : 'Ziel: '}${target}</div>` : ''}
+              ${zirkelList}
+              ${isZirkel && !e && !isFuture && !isReplaced ? `<button class="fo-btn fo-btn--primary fo-btn--sm" type="button" onclick="openZirkelTimer('${ds}','${u.id}')" style="margin-top:6px;"><svg class="fo-i" aria-hidden="true"><use href="#i-play"/></svg>Start</button>` : ''}
+              ${u.notiz ? `<div class="fo-row__sub">${planEsc(u.notiz)}</div>` : ''}
+              ${status}
+            </div>
+          </div>`;
+      const run = planRuns.get(u.id);
+      if (run) rows += runAnalysisHtml(run.garminActivityId);
+      if (hasSuggestion) {
+        rows += planSuggestionRowHtml(ds, todaySuggestion, suggestionMatch);
+        if (isGarminRunEntry(suggestionMatch?.entry)) rows += runAnalysisHtml(suggestionMatch.entry.garminActivityId);
+      }
+      return rows;
+    }
+
+    // Zusätzlich erfasste Einheit des Tages (nicht im Plan)
+    function planExtraRowHtml(e) {
+      const title = (typIcon(e.typ) ? typIcon(e.typ) + ' ' : '') + planEsc(planTypLabel(e.typ)) + (e.variantLabel || e.variant ? ' · ' + planEsc(e.variantLabel || e.variant) : '');
+      const meta = [e.distanz > 0 ? String(e.distanz).replace('.', ',') + ' km' : '', e.zeit || '', entryStepsLabel(e.schritte), isHoldEntry(e) ? fmtHoldSets(e.holdSec) : '', isAutoActivity(e) ? 'Garmin' : e.source === 'plan' ? 'Plan' : ''].filter(Boolean).join(' · ');
+      const kcal = activityKcalForGoal(e); // Kalorienzahl nur, wenn der Eintrag ins Tagesziel zählt
+      return `<div class="fo-row" style="align-items:flex-start;padding-top:8px;padding-bottom:8px;border-top:1px solid var(--fo-line);opacity:.6;">
+            <span style="width:26px;text-align:center;flex-shrink:0;font-size:12px;color:var(--fo-text-3);">+</span>
+            <div class="fo-row__main">
+              <div class="fo-row__title" style="font-weight:400;">${title}</div>
+              <div class="fo-row__sub">${meta}${kcal > 0 ? ` · ${fmt(kcal)} kcal` : ''}</div>
+            </div>
+          </div>`;
+    }
+
+    // Karte eines Plantags; liefert zusätzlich die Zähler für die Wochenstatistik
+    function planDayCardHtml(d, i, weekPlan, effectiveEntries, todayStr) {
+      const { key, label } = PLAN_DAYS[i];
+      const ds = planYmd(d);
+      const isToday = ds === todayStr;
+      const isFuture = ds > todayStr;
+      const units = weekPlan[key] || [];
+      const dayEntries = effectiveEntries.filter(e => e.datum === ds && e.typ !== 'tageslog' && e.typ !== 'phonesteps');
+      // Tagescheck-Planvorschlag (Teil B) gilt NUR für heute und nur solange nicht verworfen.
+      // status mitgegeben, damit planMatchDay einen akzeptierten Ruhetag-Vorschlag erkennt (Task 1).
+      const todaySuggestion = (isToday && dailyCheckState?.date === ds && dailyCheckState.planSuggestion
+        && dailyCheckState.suggestionStatus !== 'verworfen'
+        && !isPlanSuggestionAdopted(units, dailyCheckState.planSuggestion, ds))
+        ? { ...dailyCheckState.planSuggestion, status: dailyCheckState.suggestionStatus } : null;
+      const { result, extra, suggestionMatch } = planMatchDay(units, dayEntries, todaySuggestion, ds);
+      const planned = result.length;
+      const done = result.filter(r => r.status !== 'open').length;
+
+      // 063a: Lauf-Auswertung unter der erledigten Lauf-Einheit - zum Garmin-Lauf, der sie erfüllt
+      const planRuns = planUnitRunEntries(result, dayEntries, suggestionMatch);
+
+      let rows = '';
+      result.forEach(item => { rows += planUnitRowHtml(item, ds, isFuture, todaySuggestion, suggestionMatch, planRuns); });
+      extra.forEach(e => { rows += planExtraRowHtml(e); });
+
+      if (!rows) rows = `<div class="fo-row__sub" style="padding-top:8px;padding-bottom:8px;border-top:1px solid var(--fo-line);">Ruhetag</div>`;
+
+      const dayExpanded = planExpandedDays.has(ds);
+      const html = `<div class="fo-card" style="${isToday ? 'border-color:var(--fo-primary);' : ''}margin-bottom:10px;">
+          <button type="button" class="plan-day-header" data-plan-day="${ds}" aria-expanded="${dayExpanded}" aria-controls="plan-day-${ds}" onclick="togglePlanDay(this)" style="padding:12px 14px;margin-bottom:0;">
+            <span style="font-weight:600;${isToday ? 'color:var(--fo-primary);' : ''}">${label}${isToday ? ' · Heute' : ''}</span>
+            <span style="display:flex;align-items:center;gap:8px;">
+              <span style="font-size:12px;color:var(--fo-text-3);">${planFmtShortDate(d)}</span>
+              ${foIcon('chevD', 'fo-toggle-chev' + (dayExpanded ? ' is-open' : ''))}
+            </span>
+          </button>
+          <div id="plan-day-${ds}" ${dayExpanded ? '' : 'hidden'} style="padding:0 14px 12px;border-top:1px solid var(--fo-line);">
+            ${rows}
+          </div>
+        </div>`;
+      return { html, planned, done };
+    }
+
+    function renderPlanWeek(container) {
+      const dates = planWeekDates(planWeekOffset);
+      const todayStr = planYmd(new Date());
+      const weekMonday = planYmd(dates[0]);
+      const weekPlan = planForWeek(weekMonday);
+      // Standard-Zustand neu setzen, sobald eine andere Woche angezeigt wird (Wochenwechsel oder Neuladen):
+      // aktuelle Woche → nur der heutige Tag (Berliner Zeit) offen; andere Woche → alle Tage zu.
+      if (planExpandedDaysWeek !== weekMonday) {
+        planExpandedDays = planWeekOffset === 0 ? new Set([berlinTodayStr()]) : new Set();
+        planExpandedDaysWeek = weekMonday;
+      }
+      const weekHeader = planWeekHeaderHtml(dates);
       if (!weekPlan) {
         container.innerHTML = weekHeader.replace('%STATUS%', '') +
           `<div class="fo-card" style="padding:24px;text-align:center;color:var(--fo-text-3);font-size:14px;">${foIcon('clock', 'fo-i--sm')} Lade Plan dieser Woche…</div>`;
@@ -11360,140 +11526,10 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       const effectiveEntries = getEffectiveTrainingEntries();
 
       dates.forEach((d, i) => {
-        const { key, label } = PLAN_DAYS[i];
-        const ds = planYmd(d);
-        const isToday = ds === todayStr;
-        const isFuture = ds > todayStr;
-        const units = weekPlan[key] || [];
-        const dayEntries = effectiveEntries.filter(e => e.datum === ds && e.typ !== 'tageslog' && e.typ !== 'phonesteps');
-        // Tagescheck-Planvorschlag (Teil B) gilt NUR für heute und nur solange nicht verworfen.
-        // status mitgegeben, damit planMatchDay einen akzeptierten Ruhetag-Vorschlag erkennt (Task 1).
-        const todaySuggestion = (isToday && dailyCheckState?.date === ds && dailyCheckState.planSuggestion
-          && dailyCheckState.suggestionStatus !== 'verworfen'
-          && !isPlanSuggestionAdopted(units, dailyCheckState.planSuggestion, ds))
-          ? { ...dailyCheckState.planSuggestion, status: dailyCheckState.suggestionStatus } : null;
-        const { result, extra, suggestionMatch } = planMatchDay(units, dayEntries, todaySuggestion, ds);
-        totalPlanned += result.length;
-        totalDone += result.filter(r => r.status !== 'open').length;
-
-        // 063a: Lauf-Auswertung unter der erledigten Lauf-Einheit - zum Garmin-Lauf, der sie erfüllt
-        const planRuns = planUnitRunEntries(result, dayEntries, suggestionMatch);
-
-        let rows = '';
-        result.forEach(({ unit: u, entry: e, via, status: matchStatus, cmp }) => {
-          const isZirkel = u.typ === 'zirkel';
-          const isReplaced = matchStatus === 'replaced';
-          const hasSuggestion = !!(todaySuggestion && todaySuggestion.originalUnitId === u.id);
-          const originalTag = hasSuggestion ? `<span class="fo-tag" style="margin-right:6px;">Original</span>` : '';
-          const title = originalTag + (isZirkel
-            ? `<span class="fo-tag">${typIcon('zirkel')} ${TYP_LABELS.zirkel}</span>`
-            : (typIcon(u.typ) ? typIcon(u.typ) + ' ' : '') + planEsc(planTypLabel(u.typ, u.typLabel)) + (u.variant ? ' · ' + planEsc(u.variant) : ''));
-          const target = isZirkel
-            ? [`${u.runden} Runde${u.runden === 1 ? '' : 'n'}`, `${u.dauerMin} min`, `~${fmt(planZirkelKcal(u))} kcal`].join(' · ')
-            : planTarget(u);
-          // Einzelne pausierte Übungen innerhalb eines Zirkels (Teil 3): nur grau + Badge, die Einheit
-          // selbst bleibt normal offen/erfüllbar (siehe planMatchDay, Zirkel ist dort von Schritt 4 ausgenommen).
-          const zirkelList = isZirkel && u.uebungen?.length ? `<details style="margin-top:2px;">
-              <summary style="cursor:pointer;font-size:12px;color:var(--fo-text-3);">${u.uebungen.length} Übung${u.uebungen.length === 1 ? '' : 'en'}${u.pauseSec > 0 ? ` · ${planFmtPause(u.pauseSec)} Pause` : ''}</summary>
-              ${u.uebungen.map(x => {
-                const xPaused = isExercisePaused(x.typ, ds);
-                const badge = xPaused ? ` <span class="fo-tag" style="margin-left:4px;">pausiert bis ${fmtPauseUntilShort(exerciseSettings[x.typ]?.pausedUntil)}</span>` : '';
-                return `<div style="font-size:12px;color:var(--fo-text-3);padding:2px 0 2px 12px;${xPaused ? 'opacity:.5;' : ''}">${planUebungValueLabel(x)} ${planEsc(planUebungLabel(x))}${badge}</div>`;
-              }).join('')}
-            </details>` : '';
-          const isPaused = matchStatus === 'paused';
-          const deviated = matchStatus === 'deviated';
-          let left, status = '';
-          if (isReplaced) {
-            // Original durch die (erfüllte) Vorschlags-Einheit ersetzt – weder offen/verpasst noch
-            // selbst erledigt, siehe planMatchDay/Bericht Teil B.
-            left = `<span style="width:26px;height:26px;display:inline-block;border-radius:8px;border:2px solid var(--fo-text-3);flex-shrink:0;"></span>`;
-            status = `<div style="font-size:12px;color:var(--fo-text-3);">${foIcon('chevR', 'fo-i--sm')} Ersetzt durch Vorschlag</div>`;
-          } else if (isPaused) {
-            // Einzelne Plan-Einheit besteht nur aus einer aktuell pausierten Übung (Teil 3) – zählt
-            // weder als offen noch als verpasst in der Wochenstatistik (siehe totalDone oben).
-            left = `<span style="width:26px;height:26px;display:inline-block;border-radius:8px;border:2px solid var(--fo-text-3);flex-shrink:0;"></span>`;
-            status = `<div style="font-size:12px;color:var(--fo-text-3);">pausiert bis ${fmtPauseUntilShort(exerciseSettings[u.typ]?.pausedUntil)}</div>`;
-          } else if (e) {
-            // Erledigt bzw. abweichend erledigt: reiner Anzeige-Haken (nicht anklickbar, Rückgängig ist
-            // der eigene Button unten) – .fo-check ohne .fo-checkhit-Wrapper, da hier keine Tippfläche nötig ist.
-            left = deviated
-              ? `<span class="fo-check is-on" style="background:var(--fo-text-2);border-color:var(--fo-text-2);">~</span>`
-              : `<span class="fo-check is-on"><svg class="fo-i fo-i--sm" aria-hidden="true"><use href="#i-check"/></svg></span>`;
-            const kcal = activityKcalForGoal(e); // Kalorienzahl nur, wenn der Eintrag ins Tagesziel zählt
-            const kcalHtml = kcal > 0 ? ` · <span style="color:var(--fo-text);">${fmt(kcal)} kcal</span>` : '';
-            const viaWord = via === 'garmin' ? 'via Garmin' : via === 'log' ? 'erfasst' : 'abgehakt';
-            if (deviated) {
-              const DONE_VERBS = { laufen: 'Gelaufen', rad: 'Gefahren', rad_ebike: 'Gefahren', gehen: 'Gegangen', wandern: 'Gewandert', schwimmen: 'Geschwommen' };
-              const fmtVal = v => cmp.kind === 'distanz' ? planFmtKm(v) : Math.round(v) + ' min';
-              const istLabel = cmp.kind === 'distanz' ? (DONE_VERBS[u.typ] || 'Ist') : 'Dauer';
-              status = `<div style="font-size:12px;color:var(--fo-text-2);">~ ${viaWord} · Geplant: ${fmtVal(cmp.plan)} · ${istLabel}: ${fmtVal(cmp.actual)}</div>`;
-              if (kcal > 0) status += `<div style="font-size:12px;color:var(--fo-text);">${fmt(kcal)} kcal</div>`;
-              if (entryStepsLabel(e.schritte)) status += `<div style="font-size:12px;color:var(--fo-text-3);">${entryStepsLabel(e.schritte)}</div>`;
-            } else {
-              const actual = [
-                e.runden > 0 ? `${e.runden} Runde${e.runden === 1 ? '' : 'n'}` : '',
-                e.distanz > 0 ? planFmtKm(parseFloat(e.distanz)) : '',
-                e.zeit || '',
-                entryStepsLabel(e.schritte)
-              ].filter(Boolean).join(' · ');
-              status = `<div style="font-size:12px;color:var(--fo-primary);">${foIcon('check', 'fo-i--sm')} ${viaWord}${actual ? ' · ' + actual : ''}${kcalHtml}</div>`;
-            }
-            if (via === 'plan') {
-              status += `<button class="fo-btn fo-btn--ghost fo-btn--sm" type="button" onclick="undoPlanUnit('${planEsc(e.id)}')" style="margin-top:4px;">Rückgängig</button>`;
-            }
-          } else if (isFuture) {
-            left = `<span style="width:26px;height:26px;display:inline-block;border-radius:8px;border:2px dashed var(--fo-line-strong);flex-shrink:0;"></span>`;
-          } else {
-            left = `<button class="fo-checkhit" type="button" onclick="openPlanComplete('${ds}','${u.id}')" aria-label="Abhaken"><span class="fo-check"></span></button>`;
-          }
-          rows += `<div class="fo-row" style="align-items:flex-start;padding-top:8px;padding-bottom:8px;border-top:1px solid var(--fo-line);">
-            ${left}
-            <div class="fo-row__main">
-              <div class="fo-row__title" style="${(e || isReplaced || isPaused) ? 'opacity:.75;' : ''}">${title}</div>
-              ${target ? `<div class="fo-row__sub">${isZirkel ? '' : 'Ziel: '}${target}</div>` : ''}
-              ${zirkelList}
-              ${isZirkel && !e && !isFuture && !isReplaced ? `<button class="fo-btn fo-btn--primary fo-btn--sm" type="button" onclick="openZirkelTimer('${ds}','${u.id}')" style="margin-top:6px;"><svg class="fo-i" aria-hidden="true"><use href="#i-play"/></svg>Start</button>` : ''}
-              ${u.notiz ? `<div class="fo-row__sub">${planEsc(u.notiz)}</div>` : ''}
-              ${status}
-            </div>
-          </div>`;
-          const run = planRuns.get(u.id);
-          if (run) rows += runAnalysisHtml(run.garminActivityId);
-          if (hasSuggestion) {
-            rows += planSuggestionRowHtml(ds, todaySuggestion, suggestionMatch);
-            if (isGarminRunEntry(suggestionMatch?.entry)) rows += runAnalysisHtml(suggestionMatch.entry.garminActivityId);
-          }
-        });
-
-        extra.forEach(e => {
-          const title = (typIcon(e.typ) ? typIcon(e.typ) + ' ' : '') + planEsc(planTypLabel(e.typ)) + (e.variantLabel || e.variant ? ' · ' + planEsc(e.variantLabel || e.variant) : '');
-          const meta = [e.distanz > 0 ? String(e.distanz).replace('.', ',') + ' km' : '', e.zeit || '', entryStepsLabel(e.schritte), isHoldEntry(e) ? fmtHoldSets(e.holdSec) : '', isAutoActivity(e) ? 'Garmin' : e.source === 'plan' ? 'Plan' : ''].filter(Boolean).join(' · ');
-          const kcal = activityKcalForGoal(e); // Kalorienzahl nur, wenn der Eintrag ins Tagesziel zählt
-          rows += `<div class="fo-row" style="align-items:flex-start;padding-top:8px;padding-bottom:8px;border-top:1px solid var(--fo-line);opacity:.6;">
-            <span style="width:26px;text-align:center;flex-shrink:0;font-size:12px;color:var(--fo-text-3);">+</span>
-            <div class="fo-row__main">
-              <div class="fo-row__title" style="font-weight:400;">${title}</div>
-              <div class="fo-row__sub">${meta}${kcal > 0 ? ` · ${fmt(kcal)} kcal` : ''}</div>
-            </div>
-          </div>`;
-        });
-
-        if (!rows) rows = `<div class="fo-row__sub" style="padding-top:8px;padding-bottom:8px;border-top:1px solid var(--fo-line);">Ruhetag</div>`;
-
-        const dayExpanded = planExpandedDays.has(ds);
-        daysHtml += `<div class="fo-card" style="${isToday ? 'border-color:var(--fo-primary);' : ''}margin-bottom:10px;">
-          <button type="button" class="plan-day-header" data-plan-day="${ds}" aria-expanded="${dayExpanded}" aria-controls="plan-day-${ds}" onclick="togglePlanDay(this)" style="padding:12px 14px;margin-bottom:0;">
-            <span style="font-weight:600;${isToday ? 'color:var(--fo-primary);' : ''}">${label}${isToday ? ' · Heute' : ''}</span>
-            <span style="display:flex;align-items:center;gap:8px;">
-              <span style="font-size:12px;color:var(--fo-text-3);">${fmtShort(d)}</span>
-              ${foIcon('chevD', 'fo-toggle-chev' + (dayExpanded ? ' is-open' : ''))}
-            </span>
-          </button>
-          <div id="plan-day-${ds}" ${dayExpanded ? '' : 'hidden'} style="padding:0 14px 12px;border-top:1px solid var(--fo-line);">
-            ${rows}
-          </div>
-        </div>`;
+        const day = planDayCardHtml(d, i, weekPlan, effectiveEntries, todayStr);
+        totalPlanned += day.planned;
+        totalDone += day.done;
+        daysHtml += day.html;
       });
 
       const isPastWeek = weekMonday < planCurrentMonday();

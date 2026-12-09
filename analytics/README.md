@@ -134,6 +134,13 @@ und ohne Alkohol-Zeilen; Zeilen ohne Gramm fehlen. Ziel/`differenz_ml` weiter nu
 spaeter in CTE `w`, Spalte `wasser_g100_quelle`. Spalten aus 029 unveraendert. 029 nicht erneut einzeln ausfuehren, wenn
 030 aktiv ist (`CREATE OR REPLACE` kann Spalten nicht entfernen).
 
+**032 (Aufgabe 067, 09.12.2026)**: `views.lauf_effizienz` (ein Lauf je Zeile, nur Brustgurt-Puls/`hf_verwertbar`,
+ohne Laufband: Distanz, Pace, Puls, `effizienz` = Definition 063 run_analysis (Distanz/Timer m/min / Oe-Session-HF),
+`effizienz_ab_km2`/`hf_avg_ab_km2` ohne km 1, `drift_pct` wie 063, Wetterdienst-Temperatur/Taupunkt, Hoehenmeter) und
+`views.lauf_effizienz_trend` (Strecken mit >= 5 Laeufen: gleitender Median der letzten 5, temperaturbereinigte Effizienz
+bei 15 Grad C; Regression effizienz ~ temp_c_mittel live je Strecke ab n >= 10, sonst global, sonst keine). Regeln im
+Kopf von `migrations/032_lauf_effizienz.sql`. Keine GPS-Spalten.
+
 ## Collections, die bewusst NICHT in der Analyse-DB liegen
 
 Siehe `docs/datenmodell.md` Abschnitt 7c: alle Secret-Felder, `settings/*`, `integrations/*`,

@@ -1286,3 +1286,7 @@ GRANT SELECT ON views.food_log_zutaten TO fuelofit_ro;
 -- ===== Uebungsgewicht (060, Migration 031_uebung_gewicht_kg.sql) =====
 -- views.exercise_sets.gewicht_kg sowie views.zirkel_uebungen.gewicht_kg/gewicht_kg_soll stehen NUR in Migration 031
 -- (ersetzt exercise_sets aus 012 und zirkel_uebungen aus 015, Spalten angehaengt) -- nach 015 ausfuehren.
+
+-- ===== Lauf-Effizienz + Trend je Strecke (067, Migration 032_lauf_effizienz.sql) =====
+-- views.lauf_effizienz und views.lauf_effizienz_trend stehen NUR in Migration 032 (brauchen views.aktivitaet_sensoren
+-- aus 021 und raw.aktivitaet_wetter aus 022) -- nach 022 ausfuehren.

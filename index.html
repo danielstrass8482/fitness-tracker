@@ -2114,7 +2114,7 @@
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
     import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-    import { getFirestore, collection, doc, getDocs, getDoc, setDoc, deleteDoc, query, where, orderBy, limit, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+    import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDoc, setDoc, deleteDoc, query, where, orderBy, limit, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
     import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
     
     // Firebase Config - RICHTIGE DB mit Blaze Plan!
@@ -2129,13 +2129,21 @@
     
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
-    const db = getFirestore(app);
+    // 066d: persistenter Firestore-Cache (IndexedDB) – Offline-Start zeigt zuletzt geladene Daten, Schreibzugriffe
+    // werden offline dauerhaft eingereiht. Online ändert sich nichts (Abfragen gehen weiter zuerst an den Server).
+    let db;
+    try {
+      db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+    } catch (e) {
+      console.warn('Persistenter Cache nicht verfügbar, Fallback:', e);
+      db = getFirestore(app);
+    }
     const fbFunctions = getFunctions(app, 'us-central1');
     const fbFunctionsEU = getFunctions(app, 'europe-west1'); // Oura Functions laufen in europe-west1
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-09 12:45';
+    const APP_BUILD = '2026-12-09 13:30';
     console.info('Fuelofit Build:', APP_BUILD);
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
@@ -14610,14 +14618,41 @@ Regeln:
 
   </script>
   <script>
-    // Register Service Worker
-    if ('serviceWorker' in navigator) {
+    // Service Worker (066d): Netzwerk zuerst für index.html (Cache nur offline), Firebase-SDK versioniert aus Cache.
+    // Notausschalter: App mit ?sw=off öffnen -> Service Worker abmelden, Caches leeren, bleibt aus (Merker im localStorage);
+    // ?sw=on schaltet ihn wieder ein.
+    (function () {
+      if (!('serviceWorker' in navigator)) return;
+      const swParam = new URLSearchParams(location.search).get('sw');
+      if (swParam === 'on') { try { localStorage.removeItem('fo_sw_off'); } catch (e) {} history.replaceState(null, '', location.pathname); }
+      if (swParam === 'off') { try { localStorage.setItem('fo_sw_off', '1'); } catch (e) {} }
+      let swDisabled = false;
+      try { swDisabled = localStorage.getItem('fo_sw_off') === '1'; } catch (e) {}
+      if (swDisabled) {
+        Promise.all([
+          navigator.serviceWorker.getRegistrations().then(rs => Promise.all(rs.map(r => r.unregister()))),
+          (window.caches ? caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))) : Promise.resolve())
+        ]).finally(() => { if (swParam) location.replace(location.pathname); });
+        return;
+      }
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js').then(reg => {
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
           console.log('SW registered:', reg.scope);
+          reg.update().catch(() => {});
         }).catch(err => console.warn('SW registration failed:', err));
       });
-    }
+      // Offline-Hinweis (Daten stammen aus dem Cache, Änderungen werden eingereiht)
+      const bar = document.createElement('div');
+      bar.id = 'offline-banner';
+      bar.setAttribute('role', 'status');
+      bar.style.cssText = 'display:none;position:fixed;left:0;right:0;top:0;z-index:9999;padding:6px 12px;text-align:center;font-size:12px;background:var(--fo-warn,#b45309);color:#fff;';
+      bar.textContent = 'Offline – angezeigt werden zuletzt geladene Daten. Änderungen werden übertragen, sobald du wieder online bist.';
+      const upd = () => { bar.style.display = navigator.onLine === false ? 'block' : 'none'; };
+      window.addEventListener('online', upd);
+      window.addEventListener('offline', upd);
+      const add = () => { document.body.appendChild(bar); upd(); };
+      if (document.body) add(); else window.addEventListener('DOMContentLoaded', add);
+    })();
 
     // Generate PWA icons from SVG on first load
     function generateIcons() {

@@ -154,3 +154,6 @@ export function httpsCallable(functionsRef, name) {
     throw new Error('httpsCallable: nicht gestubbt (window.__TEST_AI_RESPONSE__ nicht gesetzt)');
   };
 }
+export function initializeFirestore() { return { __fakeDb: true }; }
+export function persistentLocalCache() { return {}; }
+export function persistentMultipleTabManager() { return {}; }

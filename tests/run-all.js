@@ -24,6 +24,7 @@ const TESTS = [
   { file: 'run-024-tagescheck.js', args: [] },
   { file: 'run-025-zirkel-einfuegen.js', args: [] },
   { file: 'run-026-kategorie-bestaetigen.js', args: [] },
+  { file: 'run-066d-offline.js', args: [] }, // braucht Netz (gstatic-SDK lesen)
   { file: 'run-040a-makro-hybrid.js', args: [] }, // ersetzt run-040-makro-prozent.js (040-Prozentmodell, abgeloest durch 040a)
   { file: 'run-028b-ausruestung.js', args: [] },
   { file: 'run-032-oura-karte.js', args: [] },

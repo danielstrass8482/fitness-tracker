@@ -195,3 +195,6 @@ zusätzliche Nutzen einer zweiten, entfernten Ausführung ist bei einer Ein-Pers
   Lauf-Auswertung/Tagescheck-Karte, Konsolenfehler 0, kein alert/confirm, Schreibzugriffe geblockt und mit
   Pfad/Feldnamen protokolliert, Lesezähler je Pfad (`window.__TEST_READS__`). Standard synthetisch; Echtdaten-Lauf
   mit `STORE_JSON=<datei>` (read-only aus Firestore-REST gezogen, nicht committen), `INDEX_HTML`, `SHOT_DIR`.
+
+- `run-069-plan-aktuell.js` (Aufgabe 069 NB1): Wochenwechsel bei offener App, gecachte Folgewochen werden neu
+  geprüft, laufender Zirkel-Timer/Editor bleiben unberührt, offline bleibt der Cache-Stand.

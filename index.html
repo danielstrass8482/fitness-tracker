@@ -2143,7 +2143,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-09 13:30';
+    const APP_BUILD = '2026-12-14 06:15';
     console.info('Fuelofit Build:', APP_BUILD);
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
@@ -2165,6 +2165,11 @@
     let trainingPlan = {};        // aktueller Plan { mo: [unit], di: [...], ... } – users/{uid}/trainingplans/{Montag}
     let trainingPlanFrom = null;  // Montag (yyyy-mm-dd), ab dem die aktuelle Version gilt
     let planWeekPlans = {};       // vergangene Wochen: { [Montag der Woche]: { plan, from } }
+    let trainingPlanMonday = null; // 069: Montag der Woche, für die trainingPlan aufgelöst wurde
+    let planRolledFor = null;      // 069: letzter beim Wochenwechsel behandelter Montag
+    let planLastRefreshAt = 0;     // 069: letzter Plan-Abruf (Drosselung bei Rückkehr)
+    const planChecked = new Set(); // 069: Montage, seit Start/Rückkehr mit dem Server abgeglichen
+    const planFetches = new Map(); // 069: Montag -> laufender Abruf
     let ouraDaily = {};           // { [date]: { sleepScore, sleepDurationSec, readinessScore, activityScore, steps, ... } }
     let intervalTemplates = [];   // Intervall-Zirkel-Vorlagen aus users/{uid}/intervalTemplates (+ IndexedDB-Cache)
     let ouraStatus = { connected: false, lastSyncAtMs: null, lastSyncDays: null, lastSyncError: null }; // Verbindungsstatus aus users/{uid}/integrations/oura, für Tagesüberblick-Karte + Settings
@@ -2825,6 +2830,7 @@
           cacheGet('garminDaily'), cacheGet('garminActivities'), cacheGet('garminHidden'), cacheGet('garminUnlinked'),
         ]);
         const [cachedPlanFrom, cachedPlanWeeks] = await Promise.all([cacheGet('trainingplan_from'), cacheGet('trainingplan_weeks')]);
+        const cachedPlanMonday = await cacheGet('trainingplan_monday');
         const [cachedCustomTypes, cachedIntervalTemplates, cachedExerciseSettings, cachedSubjectiveStatusHistory] = await Promise.all([cacheGet('customTrainingTypes'), cacheGet('intervalTemplates'), cacheGet('exerciseSettings'), cacheGet('subjectiveStatusHistory')]);
         // Tagescheck für heute synchron mitladen, damit die Karte im SELBEN ersten Render wie der Rest
         // der Übersicht erscheint (renderAll → renderDailyCheckCard), nicht erst nach initDailyCheck
@@ -2861,7 +2867,7 @@
         }
         if (cachedFavs) { favorites = new Set(cachedFavs); hasCache = true; }
         if (cachedSettings) { settings = { ...settings, ...cachedSettings }; }
-        if (cachedPlan) { trainingPlan = normalizeTrainingPlan(cachedPlan); trainingPlanFrom = cachedPlanFrom || null; }
+        if (cachedPlan) { trainingPlan = normalizeTrainingPlan(cachedPlan); trainingPlanFrom = cachedPlanFrom || null; trainingPlanMonday = cachedPlanMonday || null; }
         if (cachedPlanWeeks) { planWeekPlans = cachedPlanWeeks; }
         if (cachedOuraDaily?.length) {
           ouraDaily = {};
@@ -2906,6 +2912,7 @@
         cachePut('settings', settings),
         cachePut('trainingplan', trainingPlan),
         cachePut('trainingplan_from', trainingPlanFrom),
+        cachePut('trainingplan_monday', trainingPlanMonday),
         cachePut('ouraDaily', Object.values(ouraDaily)),
         cachePut('ouraStatus', ouraStatus),
         cachePut('garminDaily', Object.entries(garminDailyByDate).map(([date, v]) => ({ date, ...v }))),
@@ -10107,7 +10114,10 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     }
     function startGarminPollTimer() {
       if (garminPollTimer) return; // läuft schon
-      garminPollTimer = setInterval(() => autoSyncGarmin('timer'), GARMIN_POLL_INTERVAL_MS);
+      garminPollTimer = setInterval(() => {
+        autoSyncGarmin('timer');
+        if (planRolledFor && planRolledFor !== planCurrentMonday()) planOnResume(); // 069: App blieb über Mo 0 Uhr offen
+      }, GARMIN_POLL_INTERVAL_MS);
     }
     function stopGarminPollTimer() {
       if (garminPollTimer) { clearInterval(garminPollTimer); garminPollTimer = null; }
@@ -10121,6 +10131,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     function handleGarminResumeTrigger(grund) {
       autoSyncGarmin(grund);
       startGarminPollTimer();
+      planOnResume();
     }
     window.addEventListener('focus', () => handleGarminResumeTrigger('focus'));
     window.addEventListener('pageshow', () => handleGarminResumeTrigger('pageshow'));
@@ -10712,16 +10723,23 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       const snap = await getDocs(query(userPlanCol(), where('datum', '<=', monday), orderBy('datum', 'desc'), limit(1)));
       if (snap.empty) return null;
       const d = snap.docs[0];
-      return { plan: normalizeTrainingPlan(d.data()), from: d.data().datum || d.id };
+      return { plan: normalizeTrainingPlan(d.data()), from: d.data().datum || d.id, fromCache: !!snap.metadata?.fromCache };
     }
 
-    async function loadCurrentTrainingPlan() {
+    function loadCurrentTrainingPlan() {
       const monday = planCurrentMonday();
+      planLastRefreshAt = Date.now();
+      const p = loadCurrentTrainingPlanNow(monday).finally(() => { planFetches.delete(monday); });
+      planFetches.set(monday, p);
+      return p;
+    }
+    async function loadCurrentTrainingPlanNow(monday) {
       try {
         const current = await fetchPlanVersion(monday);
         if (current) {
           trainingPlan = current.plan; bumpDataVersion();
           trainingPlanFrom = current.from;
+          trainingPlanMonday = monday; planChecked.add(monday);
           return;
         }
         // Migration: altes Einzeldokument als erste Version ab dieser Woche übernehmen.
@@ -10735,11 +10753,11 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
             migratedFrom: 'settings/trainingplan'
           });
           trainingPlan = plan; bumpDataVersion();
-          trainingPlanFrom = monday;
+          trainingPlanFrom = monday; trainingPlanMonday = monday;
           console.log('Trainingsplan nach trainingplans/' + monday + ' migriert');
         } else {
           trainingPlan = {}; bumpDataVersion();
-          trainingPlanFrom = null;
+          trainingPlanFrom = null; trainingPlanMonday = monday;
         }
       } catch (err) {
         console.warn('Trainingsplan-Versionen nicht ladbar, nutze settings/trainingplan:', err);
@@ -10752,28 +10770,112 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     // gültige Version auf - auch künftige Wochen (023a2: vorher wurde für JEDE Woche >=
     // planCurrentMonday() ungeprüft trainingPlan zurückgegeben; eine bereits existierende künftige
     // Version wurde dadurch nie angezeigt, siehe Bericht 023a2 Teil A).
+    // 069: trainingPlan gilt nur für die Woche trainingPlanMonday. Nach einem Wochenwechsel wird er
+    // nicht weiterverwendet, außer der neue Stand ist nicht ladbar (offline/Fehler -> Cache-Stand).
     function planForWeek(monday) {
-      if (monday === planCurrentMonday()) return trainingPlan;
-      return planWeekPlans[monday]?.plan ?? null;
+      const current = planCurrentMonday();
+      if (monday !== current) return planWeekPlans[monday]?.plan ?? null;
+      planRollWeek();
+      if (trainingPlanMonday !== current && navigator.onLine && !planChecked.has(current)) return null;
+      return trainingPlan;
     }
 
-    const planWeekLoading = new Set();
-    async function loadPlanForWeek(monday) {
-      if (planWeekLoading.has(monday)) return;
-      planWeekLoading.add(monday);
+    // 069: neue Kalenderwoche - der bisherige Plan gehört zur alten Woche; liegt die neue schon als
+    // Folgewoche im Cache, gilt vorläufig diese (Abgleich folgt, planChecked ist geleert).
+    function planRollWeek() {
+      const current = planCurrentMonday();
+      if (planRolledFor === current) return false;
+      planRolledFor = current;
+      if (!trainingPlanMonday || trainingPlanMonday >= current) return false;
+      planWeekPlans[trainingPlanMonday] = { plan: trainingPlan, from: trainingPlanFrom };
+      planChecked.clear();
+      const next = planWeekPlans[current];
+      if (next && !next.error) { trainingPlan = next.plan; trainingPlanFrom = next.from; trainingPlanMonday = current; }
+      bumpDataVersion();
+      return true;
+    }
+
+    // 069: Muss die Woche (neu) gelesen werden? Laufende/künftige Wochen einmal je Start/Rückkehr,
+    // vergangene nur, bis sie einmal als vergangen gelesen wurden (final).
+    function planNeedsFetch(monday) {
+      planRollWeek();
+      const current = planCurrentMonday();
+      const entry = monday === current ? null : planWeekPlans[monday];
+      if (monday !== current && !entry) return true;
+      if (!navigator.onLine) return false; // offline: Cache-Stand verwenden
+      if (planFetches.has(monday)) return true;
+      if (planChecked.has(monday)) return false;
+      return monday >= current || !entry.final;
+    }
+
+    // Abruf je Woche, gleichzeitige Aufrufer teilen sich denselben.
+    function loadPlanForWeek(monday) {
+      let p = planFetches.get(monday);
+      if (!p) {
+        p = planFetchWeek(monday).finally(() => { planFetches.delete(monday); });
+        planFetches.set(monday, p);
+      }
+      return p;
+    }
+
+    async function planFetchWeek(monday) {
+      const isCurrent = monday === planCurrentMonday();
+      const have = () => isCurrent
+        ? (trainingPlanMonday ? { plan: trainingPlan, from: trainingPlanFrom } : null)
+        : (planWeekPlans[monday] && !planWeekPlans[monday].error ? planWeekPlans[monday] : null);
+      const sig = () => JSON.stringify([planForWeek(monday), isCurrent ? trainingPlanMonday : null]);
+      const before = sig();
+      if (isCurrent) planLastRefreshAt = Date.now();
       try {
         const v = await fetchPlanVersion(monday);
-        // Vergangene Versionen ändern sich nie (gespeichert wird nur der aktuelle Montag) → dauerhaft cachebar
-        planWeekPlans[monday] = v || { plan: {}, from: null }; bumpDataVersion();
-        cachePut('trainingplan_weeks', planWeekPlans);
+        const old = have();
+        // Offline-Antwort aus dem Firestore-Cache darf keinen neueren Stand ersetzen
+        const usable = v ? !(v.fromCache && old?.from && v.from < old.from) : !old;
+        if (isCurrent) {
+          if (v && usable) { trainingPlan = v.plan; trainingPlanFrom = v.from; }
+          trainingPlanMonday = monday;
+          cachePut('trainingplan', trainingPlan); cachePut('trainingplan_from', trainingPlanFrom);
+          cachePut('trainingplan_monday', trainingPlanMonday);
+        } else if (usable) {
+          planWeekPlans[monday] = { plan: v?.plan || {}, from: v?.from || null, final: monday < planCurrentMonday() && !v?.fromCache };
+          cachePut('trainingplan_weeks', planWeekPlans);
+        }
       } catch (err) {
         console.warn('Plan-Version laden fehlgeschlagen:', err);
-        planWeekPlans[monday] = { plan: {}, from: null, error: true }; bumpDataVersion();
+        if (!isCurrent && !have()) planWeekPlans[monday] = { plan: {}, from: null, error: true };
       } finally {
-        planWeekLoading.delete(monday);
-        renderTrainingPlan(true);
+        planChecked.add(monday); // auch nach Fehler: sonst lädt jedes Rendern erneut
+        if (sig() !== before) {
+          bumpDataVersion();
+          if (!planEditMode) renderTrainingPlan(true);
+          if (isCurrent) renderFoodLog();
+        }
       }
     }
+
+    // 069: vor Start/Abhaken/Bearbeiten den gültigen Stand holen (max. 4 s, sonst Cache-Stand).
+    async function planEnsureFresh(monday) {
+      if (!planNeedsFetch(monday)) return;
+      await Promise.race([loadPlanForWeek(monday), new Promise(resolve => setTimeout(resolve, 4000))]);
+    }
+
+    // 069: App wieder im Vordergrund / Netz zurück / Wochenwechsel: laufende Woche neu lesen (eine
+    // Abfrage), Folgewochen erst wieder beim Anzeigen/Benutzen. Gedrosselt, außer bei Wochenwechsel.
+    const PLAN_REFRESH_MIN_INTERVAL_MS = 5 * 60 * 1000;
+    function planOnResume() {
+      if (!userId || auth.currentUser?.isAnonymous || document.visibilityState !== 'visible') return;
+      const rolled = planRollWeek();
+      if (rolled) { renderTrainingPlan(); renderFoodLog(); }
+      if (!navigator.onLine || !planLastRefreshAt) return; // planLastRefreshAt 0: Erstladen steht noch aus
+      const current = planCurrentMonday();
+      // nicht abgeglichen (z. B. Wochenwechsel) -> sofort, sonst gedrosselt
+      if (planChecked.has(current) && Date.now() - planLastRefreshAt < PLAN_REFRESH_MIN_INTERVAL_MS) return;
+      if (planFetches.has(current)) return;
+      planChecked.clear();
+      planLastRefreshAt = Date.now();
+      loadPlanForWeek(current).then(() => { if (planWeekOffset !== 0) renderTrainingPlan(); });
+    }
+    window.addEventListener('online', () => { planChecked.clear(); planOnResume(); });
 
     // Lokales Datum (kein UTC-Versatz, wie planYmd) als "yyyy-mm-dd" + n*7 Tage - für die Montag-
     // Arithmetik der Versionsketten (023a2: Kontinuitäts-Version bei X+1 Woche).
@@ -10807,7 +10909,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       let changed = false;
       for (const key of Object.keys(planWeekPlans)) {
         if (key >= monday && (!planWeekPlans[key]?.from || planWeekPlans[key].from < monday)) {
-          delete planWeekPlans[key]; bumpDataVersion();
+          delete planWeekPlans[key]; planChecked.delete(key); bumpDataVersion();
           changed = true;
         }
       }
@@ -10875,9 +10977,11 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
           });
         }
         trainingPlan = planForX; bumpDataVersion(); trainingPlanFrom = X;
+        trainingPlanMonday = X; planChecked.add(X);
         cachePut('trainingplan', trainingPlan); cachePut('trainingplan_from', trainingPlanFrom);
+        cachePut('trainingplan_monday', trainingPlanMonday);
       } else {
-        planWeekPlans[X] = { plan: planForX, from: X }; bumpDataVersion();
+        planWeekPlans[X] = { plan: planForX, from: X }; planChecked.add(X); bumpDataVersion();
         cachePut('trainingplan_weeks', planWeekPlans);
       }
       return { writes, planForX };
@@ -11276,6 +11380,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       if (!sugg || dailyCheckState.date !== todayStr || dailyCheckState.suggestionStatus === 'verworfen') return;
       const X = planCurrentMonday();
       const key = planDayKeyForDate(todayStr);
+      await planEnsureFresh(X);
       const original = normalizeTrainingPlan(trainingPlan);
       const newDay = planDayWithSuggestion(original[key], sugg, todayStr);
       if (!newDay) { showToast('Original-Einheit nicht mehr im Plan', 'bad'); return; }
@@ -11524,6 +11629,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         loadPlanForWeek(weekMonday);
         return;
       }
+      // 069: gezeigten Cache-Stand im Hintergrund abgleichen (rendert nur bei Änderung neu)
+      if (navigator.onLine && planLastRefreshAt && !planFetches.has(weekMonday) && planNeedsFetch(weekMonday)) loadPlanForWeek(weekMonday);
       const hasPlan = PLAN_DAYS.some(({ key }) => (weekPlan[key] || []).length > 0);
 
       let totalPlanned = 0, totalDone = 0;
@@ -11911,9 +12018,11 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     // Bearbeitet wird die im Plan-Tab GERADE ANGEZEIGTE Woche (planWeekOffset), nicht mehr
     // automatisch die aktuelle (023a2) - vergangene Wochen sind schreibgeschützt (Button dafür
     // bereits in renderPlanWeek ausgeblendet, dieser Schutz hier zusätzlich/defensiv).
-    window.openPlanEditor = function() {
+    window.openPlanEditor = async function() {
       const monday = planYmd(planWeekDates(planWeekOffset)[0]);
       if (monday < planCurrentMonday()) { showToast('Vergangene Wochen sind schreibgeschützt', 'bad'); return; }
+      if (planNeedsFetch(monday)) await planEnsureFresh(monday);
+      if (planEditMode) return;
       const source = planForWeek(monday);
       if (!source) { showToast('Plan dieser Woche lädt noch, bitte kurz warten', 'bad'); return; }
       planEditorMonday = monday;
@@ -12179,10 +12288,11 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     window.openWorkoutBuilder = async function() {
       const monday = planYmd(planWeekDates(planWeekOffset)[0]);
       if (monday < planCurrentMonday()) { showToast('Vergangene Wochen sind schreibgeschützt', 'bad'); return; }
+      if (planNeedsFetch(monday)) await planEnsureFresh(monday);
       if (!planForWeek(monday)) { showToast('Plan dieser Woche lädt noch, bitte kurz warten', 'bad'); return; }
       const weeks = Array.from({ length: WORKOUT_BUILDER_WEEKS }, (_, i) => planAddWeeks(monday, i));
       // Folgewochen laden (je ein kleiner Lesezugriff, danach gecacht wie beim Blättern im Plan-Tab)
-      for (const m of weeks) { if (!planForWeek(m)) await loadPlanForWeek(m); }
+      for (const m of weeks) { await planEnsureFresh(m); }
       if (weeks.some(m => !planForWeek(m) || planWeekPlans[m]?.error)) { showToast('Plan der Folgewochen lädt noch, bitte kurz warten', 'bad'); return; }
       workoutBuilderState = { conversation: [], pendingChanges: null, targetMonday: monday, weeks, laterVersions: {}, loading: false };
       const textEl = document.getElementById('workout-builder-text');
@@ -12779,12 +12889,13 @@ Regeln:
       };
     }
 
-    window.openPlanComplete = function(ds, unitId) {
+    window.openPlanComplete = async function(ds, unitId) {
       const dayDate = new Date(ds + 'T12:00:00');
       const dayIdx = (dayDate.getDay() + 6) % 7;
       const monday = planYmd(new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate() - dayIdx));
+      if (planNeedsFetch(monday)) await planEnsureFresh(monday);
       const unit = ((planForWeek(monday) || {})[PLAN_DAYS[dayIdx].key] || []).find(u => u.id === unitId);
-      if (!unit) return;
+      if (!unit) { renderTrainingPlan(); return; }
       planCompleteCtx = { ds, unit };
       const d = new Date(ds + 'T12:00:00');
       document.getElementById('plan-complete-title').textContent =
@@ -12956,19 +13067,22 @@ Regeln:
       return u.notiz || `${u.runden}× ` + u.uebungen.map(planUebungShort).join(' / ');
     }
 
-    window.openZirkelTimer = function(ds, unitId) {
+    window.openZirkelTimer = async function(ds, unitId) {
       const dayDate = new Date(ds + 'T12:00:00');
       const dayIdx = (dayDate.getDay() + 6) % 7;
       const monday = planYmd(new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate() - dayIdx));
+      if (planNeedsFetch(monday)) await planEnsureFresh(monday);
+      if (zirkelTimerState) return; // Doppeltipp während des Abrufs
       const unit = ((planForWeek(monday) || {})[PLAN_DAYS[dayIdx].key] || []).find(u => u.id === unitId);
-      if (!unit) return;
+      if (!unit) { renderTrainingPlan(); return; }
       startZirkelTimerModal(unit, ds, unitId);
     };
 
     // Einheitlicher Einstieg "Zirkel starten": Plan-Zirkel (alle Tage) + gespeicherte Vorlagen in einer
     // Liste. Plan-Einheiten starten wie bisher ad-hoc (ds/planUnitId null, siehe startZirkelTimerModal) –
     // sie haken keinen bestimmten Kalendertag ab, sie liefern nur die Übungsdefinition.
-    window.openZirkelPicker = function() {
+    window.openZirkelPicker = async function() {
+      if (planNeedsFetch(planCurrentMonday())) await planEnsureFresh(planCurrentMonday());
       const options = [];
       PLAN_DAYS.forEach(({ key, label }) => {
         (trainingPlan[key] || []).forEach(u => {

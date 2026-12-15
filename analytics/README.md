@@ -145,6 +145,13 @@ ohne Laufband: Distanz, Pace, Puls, `effizienz` = Definition 063 run_analysis (D
 bei 15 Grad C; Regression effizienz ~ temp_c_mittel live je Strecke ab n >= 10, sonst global, sonst keine). Regeln im
 Kopf von `migrations/032_lauf_effizienz.sql`. Keine GPS-Spalten.
 
+**033 (Aufgabe 067a, 15.12.2026)**: `views.lauf_effizienz_grundlage` (je Lauf aus `lauf_effizienz`: km-Splits aus
+`lauf_kilometer` ab km 2, nur volle km; `effizienz_grundlage` = Median der km-Effizienz der km mit Oe-HF im festen Band
+140-155 bpm (Konstante nur in CTE `konst`), nur bei >= 3 km im Band (`im_trend`); `pace_bei_hf150_min_km` = Umskalierung,
+kein Fit) und `views.lauf_effizienz_grundlage_trend` (`ebene` 'strecke' fuer Strecken mit >= 5 Grundlagen-Laeufen und
+'alle' streckenunabhaengig; Temperaturmodell wie 032, neu gefittet; gleitender Median 5). Regeln im Kopf von
+`migrations/033_lauf_effizienz_grundlage.sql`. Keine GPS-Spalten.
+
 ## Collections, die bewusst NICHT in der Analyse-DB liegen
 
 Siehe `docs/datenmodell.md` Abschnitt 7c: alle Secret-Felder, `settings/*`, `integrations/*`,

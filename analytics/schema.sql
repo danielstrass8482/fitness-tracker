@@ -1290,3 +1290,7 @@ GRANT SELECT ON views.food_log_zutaten TO fuelofit_ro;
 -- ===== Lauf-Effizienz + Trend je Strecke (067, Migration 032_lauf_effizienz.sql) =====
 -- views.lauf_effizienz und views.lauf_effizienz_trend stehen NUR in Migration 032 (brauchen views.aktivitaet_sensoren
 -- aus 021 und raw.aktivitaet_wetter aus 022) -- nach 022 ausfuehren.
+
+-- ===== Grundlagen-Effizienz (067a, Migration 033_lauf_effizienz_grundlage.sql) =====
+-- views.lauf_effizienz_grundlage und views.lauf_effizienz_grundlage_trend stehen NUR in Migration 033 (brauchen
+-- views.lauf_effizienz aus 032 und views.lauf_kilometer) -- nach 032 ausfuehren.

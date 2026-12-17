@@ -47,6 +47,7 @@ const TESTS = [
   { file: 'run-066a-memo.js', args: [] },
   { file: 'run-066b-sdk13-start.js', args: [] },
   { file: 'run-069-plan-aktuell.js', args: [] },
+  { file: 'run-070-diagnose.js', args: [] },
 ];
 
 function statusFor(code) {

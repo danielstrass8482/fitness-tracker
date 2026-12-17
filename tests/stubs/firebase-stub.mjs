@@ -129,6 +129,14 @@ export async function getDoc(ref) {
 // Protokoll in window.__TEST_WRITES__ fuer die Test-Assertions.
 export async function setDoc(ref, data, opts) {
   ensureStore();
+  // 070: Fehlerfall erzwingen (Test setzt window.__TEST_SETDOC_REJECT__ = { code, name })
+  if (window.__TEST_SETDOC_REJECT__) {
+    const r = window.__TEST_SETDOC_REJECT__;
+    const err = new Error('test-forced rejection');
+    if (r.code) err.code = r.code;
+    if (r.name) err.name = r.name;
+    throw err;
+  }
   window.__TEST_WRITES__.push({ type: 'set', path: ref.path, data, merge: !!(opts && opts.merge) });
 }
 export async function deleteDoc(ref) {
@@ -154,6 +162,15 @@ export function httpsCallable(functionsRef, name) {
     throw new Error('httpsCallable: nicht gestubbt (window.__TEST_AI_RESPONSE__ nicht gesetzt)');
   };
 }
-export function initializeFirestore() { return { __fakeDb: true }; }
-export function persistentLocalCache() { return {}; }
+// 070: Aufrufe protokollieren (Diagnose-Schalter ?cache=off -> memoryLocalCache + clearIndexedDbPersistence)
+export function initializeFirestore(app, settings) {
+  window.__TEST_FS_INIT__ = window.__TEST_FS_INIT__ || [];
+  window.__TEST_FS_INIT__.push({ localCache: settings && settings.localCache && settings.localCache.kind });
+  return { __fakeDb: true };
+}
+export function persistentLocalCache() { return { kind: 'persistent' }; }
+export function memoryLocalCache() { return { kind: 'memory' }; }
+export async function clearIndexedDbPersistence() {
+  window.__TEST_FS_CLEAR__ = (window.__TEST_FS_CLEAR__ || 0) + 1;
+}
 export function persistentMultipleTabManager() { return {}; }

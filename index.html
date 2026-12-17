@@ -2114,7 +2114,7 @@
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
     import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-    import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDoc, setDoc, deleteDoc, query, where, orderBy, limit, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+    import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, clearIndexedDbPersistence, collection, doc, getDocs, getDoc, setDoc, deleteDoc, query, where, orderBy, limit, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
     import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
     
     // Firebase Config - RICHTIGE DB mit Blaze Plan!
@@ -2131,27 +2131,52 @@
     const auth = getAuth(app);
     // 066d: persistenter Firestore-Cache (IndexedDB) – Offline-Start zeigt zuletzt geladene Daten, Schreibzugriffe
     // werden offline dauerhaft eingereiht. Online ändert sich nichts (Abfragen gehen weiter zuerst an den Server).
-    let db;
+    // 070: Diagnose-Notschalter – App mit ?cache=off öffnen -> Firestore nur im Arbeitsspeicher (kein IndexedDB-Cache),
+    // lokaler Firestore-Speicher wird geleert; bleibt aus (Merker im localStorage), ?cache=on schaltet zurück.
+    // Ohne Schalter unverändert persistenter Cache (066d). Der App-eigene Cache (cacheDB) ist davon nicht betroffen.
+    const FS_CACHE_OFF_KEY = 'fo_fs_cache_off';
+    let fsCacheOff = false;
     try {
-      db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
-    } catch (e) {
-      console.warn('Persistenter Cache nicht verfügbar, Fallback:', e);
-      db = getFirestore(app);
+      const cacheParam = new URLSearchParams(location.search).get('cache');
+      if (cacheParam === 'off') localStorage.setItem(FS_CACHE_OFF_KEY, '1');
+      else if (cacheParam === 'on') localStorage.removeItem(FS_CACHE_OFF_KEY);
+      fsCacheOff = localStorage.getItem(FS_CACHE_OFF_KEY) === '1';
+    } catch (e) { console.warn('Cache-Schalter lesen fehlgeschlagen:', e); }
+    let db;
+    if (fsCacheOff) {
+      db = initializeFirestore(app, { localCache: memoryLocalCache() });
+      // vor dem ersten Zugriff aufrufen (Instanz noch nicht gestartet); löscht die IndexedDB des persistenten Caches
+      clearIndexedDbPersistence(db)
+        .then(() => console.info('Firestore-Cache aus (?cache=off), lokaler Speicher geleert'))
+        .catch(e => console.warn('Firestore-Cache leeren fehlgeschlagen:', e));
+    } else {
+      try {
+        db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+      } catch (e) {
+        console.warn('Persistenter Cache nicht verfügbar, Fallback:', e);
+        db = getFirestore(app);
+      }
+    }
+    // 070: Fehlercode (Firestore err.code, sonst err.name) für Fehlermeldungen beim Speichern – keine Daten/IDs.
+    function errCodeSuffix(err) {
+      const c = err && (err.code || err.name);
+      return c ? ' (' + String(c).replace(/[^a-zA-Z0-9/_.-]/g, '').slice(0, 40) + ')' : '';
     }
     const fbFunctions = getFunctions(app, 'us-central1');
     const fbFunctionsEU = getFunctions(app, 'europe-west1'); // Oura Functions laufen in europe-west1
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-14 06:15';
+    const APP_BUILD = '2026-12-17 06:39';
     console.info('Fuelofit Build:', APP_BUILD);
+    const buildMarkerText = 'Build: ' + APP_BUILD + (fsCacheOff ? ' · Cache aus' : '');
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-build-marker');
-      if (el) el.textContent = 'Build: ' + APP_BUILD;
+      if (el) el.textContent = buildMarkerText;
     });
     if (document.readyState !== 'loading') {
       const el = document.getElementById('app-build-marker');
-      if (el) el.textContent = 'Build: ' + APP_BUILD;
+      if (el) el.textContent = buildMarkerText;
     }
 
     // Global State
@@ -6361,7 +6386,7 @@
         showToast('Kategorie gespeichert', 'ok');
       } catch (e) {
         console.warn('Kategorie bestätigen fehlgeschlagen:', e);
-        showToast('Kategorie speichern fehlgeschlagen', 'bad');
+        showToast('Kategorie speichern fehlgeschlagen' + errCodeSuffix(e), 'bad');
       } finally { katConfirmBusy = false; }
     }
 
@@ -6439,7 +6464,7 @@
         }
       } catch (err) {
         console.error('Save error:', err);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
       }
     };
 
@@ -7583,7 +7608,7 @@
         showToast(oldEntry ? 'Training aktualisiert' : 'Training gespeichert', 'ok');
       } catch (err) {
         console.error('Save error:', err);
-        showToast(oldEntry ? 'Aktualisieren fehlgeschlagen – alter Eintrag unverändert' : 'Speichern fehlgeschlagen', 'bad');
+        showToast((oldEntry ? 'Aktualisieren fehlgeschlagen – alter Eintrag unverändert' : 'Speichern fehlgeschlagen') + errCodeSuffix(err), 'bad');
       }
     };
     
@@ -7648,7 +7673,7 @@
               await setDoc(doc(db, 'users', userId, 'settings', 'main'), { weight: weight }, { merge: true });
             } catch (e) {
               console.error('Weight settings save error:', e);
-              showToast('Gewicht in Einstellungen aktualisieren fehlgeschlagen', 'bad');
+              showToast('Gewicht in Einstellungen aktualisieren fehlgeschlagen' + errCodeSuffix(e), 'bad');
             }
           }
         }
@@ -7656,7 +7681,7 @@
         showToast('Tageslog gespeichert', 'ok');
       } catch (err) {
         console.error('Save error:', err);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
       }
     };
     
@@ -7985,7 +8010,7 @@
         showToast('Notiz gespeichert', 'ok');
       } catch (err) {
         console.error('saveActivityNote error:', err);
-        showToast('Notiz speichern fehlgeschlagen', 'bad');
+        showToast('Notiz speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
       }
     };
 
@@ -8269,7 +8294,7 @@
         renderTrainingHistory();
       } catch (err) {
         console.error('saveGearForm error:', err);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
       }
     };
 
@@ -8285,7 +8310,7 @@
         showToast('Standardschuh gesetzt', 'ok');
       } catch (err) {
         console.error('setStandardGear error:', err);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
       }
     };
 
@@ -8611,7 +8636,7 @@
         showToast('Einstellungen gespeichert', 'ok');
       } catch (err) {
         console.error('Save settings error:', err);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
       }
     };
 
@@ -11387,7 +11412,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       const draft = normalizeTrainingPlan({ ...original, [key]: newDay });
       let laterVersion;
       try { laterVersion = await planNextVersionAfter(X); }
-      catch (err) { console.error('Plan-Version prüfen fehlgeschlagen:', err); showToast('Speichern fehlgeschlagen', 'bad'); return; }
+      catch (err) { console.error('Plan-Version prüfen fehlgeschlagen:', err); showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad'); return; }
       const weekLabel = 'KW ' + planIsoWeek(planParseYmd(X));
       const laterVersionNote = laterVersion
         ? `Hinweis: Ab KW ${planIsoWeek(planParseYmd(laterVersion))} gilt bereits eine andere Version – die bleibt bei „Ab dieser Woche dauerhaft“ bestehen.`
@@ -11401,7 +11426,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         showToast('Vorschlag in Plan übernommen', 'ok');
       } catch (err) {
         console.error('Vorschlag übernehmen fehlgeschlagen:', err);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
         renderTrainingPlan(true);
       }
     };
@@ -12234,7 +12259,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         showToast('Trainingsplan gespeichert', 'ok');
       } catch (err) {
         console.error('Plan save error:', err);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
         renderTrainingPlan(true); // Draft bleibt erhalten (planEditMode weiterhin true), erneuter Versuch möglich
       } finally {
         if (btn) { btn.disabled = false; }
@@ -13027,7 +13052,7 @@ Regeln:
         showToast('Einheit eingetragen', 'ok');
       } catch (err) {
         console.error('Plan complete error:', err);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
       } finally {
         btn.disabled = false;
       }
@@ -13745,7 +13770,7 @@ Regeln:
         showToast('Zirkel gespeichert', 'ok');
       } catch (err) {
         console.error('Zirkel-Timer Speichern Fehler:', err);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
         if (btn) btn.disabled = false;
       }
     };
@@ -13899,7 +13924,7 @@ Regeln:
         showToast('Vorlage gespeichert', 'ok');
       } catch (err) {
         console.error('Zirkel-Vorlage speichern Fehler:', err);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
       }
     };
 
@@ -14244,7 +14269,7 @@ Regeln:
         await setDoc(userExerciseSettingsDoc(), { [typ]: exerciseSettings[typ] }, { merge: true });
       } catch (e) {
         console.error('Übungseinstellung speichern fehlgeschlagen:', e);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(e), 'bad');
       }
     }
 
@@ -14478,7 +14503,7 @@ Regeln:
         showToast(kind === 'hold' ? `${t.label}: Haltezeit` : `${t.label}: Wiederholungen`, 'ok');
       } catch (e) {
         console.error('Toggle hold type error:', e);
-        showToast('Speichern fehlgeschlagen', 'bad');
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(e), 'bad');
       }
     };
 

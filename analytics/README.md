@@ -152,6 +152,10 @@ kein Fit) und `views.lauf_effizienz_grundlage_trend` (`ebene` 'strecke' fuer Str
 'alle' streckenunabhaengig; Temperaturmodell wie 032, neu gefittet; gleitender Median 5). Regeln im Kopf von
 `migrations/033_lauf_effizienz_grundlage.sql`. Keine GPS-Spalten.
 
+**034 (Aufgabe 071, 18.12.2026)**: `views.sleep_recovery.sleep_source` ('long_sleep' | 'fallback_sleep'; Altbestand mit
+Nachtwerten ohne Feld = 'long_sleep', ohne Nachtwerte NULL). 'fallback_sleep' = sehr kurze Nacht, die Oura nicht als
+long_sleep fuehrt (Regel im Kopf von `migrations/034_sleep_source.sql`).
+
 ## Collections, die bewusst NICHT in der Analyse-DB liegen
 
 Siehe `docs/datenmodell.md` Abschnitt 7c: alle Secret-Felder, `settings/*`, `integrations/*`,

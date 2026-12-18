@@ -199,6 +199,11 @@ neuer API-Request): `remSleepSec`, `lightSleepSec`, `awakeSec` (int, Sekunden), 
 (int, Prozent 0-100), `respiratoryRate` (double, Atemzüge/Minute), `sleepLatencySec` (int),
 `bedtimeStart`, `bedtimeEnd` (string, ISO-Datetime mit Offset) - wie die uebrigen Nachtwerte nur
 bei `type === 'long_sleep'` gesetzt.
+Seit 071 (18.12.2026): `sleepSource` (string) `'long_sleep'` | `'fallback_sleep'`. Gibt es für den Tag keine
+long_sleep (sehr kurze Nacht), kommen alle Nachtwerte aus der längsten Session `type === 'sleep'`, die am Tag
+zwischen 00:00 und 12:00 endet - nur wenn `sleepScore` vorliegt. Eine long_sleep hat immer Vorrang; gespeicherte
+long_sleep-Werte werden nie durch einen Fallback ersetzt (`oura-sleep.js` in fuelofit-functions). Ältere Docs
+ohne Feld = long_sleep. Connector: `views.sleep_recovery.sleep_source` (Migration 034).
 Seit 032 (22.11.2026) zeigt die Oura-Karte `sleepEfficiency` (Kachel "Schlafeffizienz") und einen
 Hauttemperatur-Trend aus `tempDeviation` (Ø 3 Nächte minus Ø der 28 Nächte davor, nur vollständige
 Nächte, `calcOuraTempTrend`); kein neues Feld, Connector: `views.sleep_recovery.sleep_efficiency`.

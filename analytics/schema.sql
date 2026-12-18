@@ -544,7 +544,8 @@ FROM raw.entries WHERE deleted_at IS NULL AND data->>'typ' = 'tageslog' AND data
 
 -- 5) Schlaf / Erholung: oura_daily-Felder. remSleepSec/lightSleepSec/awakeSec/sleepEfficiency/
 -- respiratoryRate/sleepLatencySec/bedtimeStart/bedtimeEnd seit 004c (07.11.2026, selber
--- /v2/usercollection/sleep-Call, kein neuer API-Request).
+-- /v2/usercollection/sleep-Call, kein neuer API-Request). sleep_source seit 071 (18.12.2026,
+-- migrations/034_sleep_source.sql): 'long_sleep' | 'fallback_sleep' (kurze Nacht ohne long_sleep).
 CREATE OR REPLACE VIEW views.sleep_recovery AS
 SELECT
   day,
@@ -562,7 +563,9 @@ SELECT
   (data->>'respiratoryRate')::numeric AS respiratory_rate,
   (data->>'sleepLatencySec')::numeric AS sleep_latency_sec,
   data->>'bedtimeStart' AS bedtime_start,
-  data->>'bedtimeEnd' AS bedtime_end
+  data->>'bedtimeEnd' AS bedtime_end,
+  COALESCE(data->>'sleepSource',
+           CASE WHEN data->>'sleepDurationSec' IS NOT NULL THEN 'long_sleep' END) AS sleep_source
 FROM raw.oura_daily
 WHERE deleted_at IS NULL;
 

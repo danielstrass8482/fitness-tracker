@@ -2167,7 +2167,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-17 06:39';
+    const APP_BUILD = '2026-12-18 11:37';
     console.info('Fuelofit Build:', APP_BUILD);
     const buildMarkerText = 'Build: ' + APP_BUILD + (fsCacheOff ? ' · Cache aus' : '');
     document.addEventListener('DOMContentLoaded', () => {
@@ -9142,7 +9142,9 @@
         schlaf_effizienz_prozent: lastNightRaw.sleepEfficiency ?? null,
         einschlafzeit_min: lastNightRaw.sleepLatencySec != null ? Math.round(lastNightRaw.sleepLatencySec / 60) : null,
         bettzeit_beginn: bedtimeHHMM(lastNightRaw.bedtimeStart),
-        atemfrequenz_pro_min: lastNightRaw.respiratoryRate ?? null
+        atemfrequenz_pro_min: lastNightRaw.respiratoryRate ?? null,
+        // 071: 'long_sleep' (Hauptschlaf) | 'fallback_sleep' (sehr kurze Nacht, Werte aus der längsten Session) | null
+        schlaf_quelle: lastNightRaw.sleepSource ?? null
       } : null;
       // 062 NB1: derselbe Fragment-Filter gilt auch für die Morgendaten aus 062
       if (lastNightDurationImplausible) {
@@ -9368,7 +9370,7 @@ Regeln:
 - subjektiverStatus.status "angeschlagen" oder "krank" hat Vorrang vor guten Messwerten: empfiehl reduzierte Intensität bzw. Pause, auch wenn illness_signale.flagged=false ist. Bei status="krank" niemals status="gruen" zurückgeben. Formuliere Messwert-Aussagen immer als Einschränkung ("keine Infektzeichen in den Messwerten"), NIE als absolute Aussage über den Gesundheitszustand ("du bist nicht krank"). confidence bezieht sich NUR auf die Messwert-Einschätzung; widersprechen sich Messwerte und subjektiverStatus, benenne das in einem kurzen Satz im reason-Feld.
 - Ernährung: kalorienziel_ist ist nur der ZWISCHENSTAND des Kalorienziels (bisher Erfasstes und Gemessenes; geplante Einheiten und kommende Schritte fehlen noch) – benenne es als Zwischenstand, nenne KEIN erwartetes oder prognostiziertes Kalorien-Tagesziel und rechne keine Schritte hoch; sprich nie von einem "reduzierten Tagesziel", nur weil der Zwischenstand niedrig ist. Richte Ernährungsempfehlungen an der Makro-Prognose (makro_prognose; wenn aktiv=false an makroziele_heute) aus. Bei offener Ausdauereinheit (makro_prognose.aktiv, z.B. Lauf in plan_heute) gehe auf die Kohlenhydrate (Mindestmenge laut Prognose, vorher/nachher) ein. Kohlenhydrate sind ein Mindestziel (mehr ist in Ordnung), nicht als Obergrenze formulieren.
 - Tageszeit und erledigte Einheiten: uhrzeit_jetzt ist die aktuelle Uhrzeit; heute_erfasst sind die heute schon erfassten Einheiten. Hat eine Einheit in plan_heute erledigt=true, gib dafür KEINE Vorbereitungs-Tipps und schlage sie nicht erneut vor; sprich stattdessen über Erholung und die Ernährung danach (Kohlenhydrate als Mindestziel/Protein nach den Makrozielen). Ist erledigt=false, verhalte dich wie bisher. Beziehe dich bei späterer Uhrzeit auf den Rest des Tages, nicht auf "heute Morgen".
-- belastung ist nur Kontext (einfaches Kalorien-Verhältnis, keine Garmin-Belastung) – erfinde keine Schwellenwerte. Schlafphasen, Effizienz, Wachzeit, Bettzeit und Atemfrequenz (letzte_nacht, baselines.atemfrequenz) nutze nur, wenn vorhanden (null = unbekannt), und nur im Vergleich zur eigenen Baseline. ernaehrung_letzte_3_tage enthält Ist-Makros und Makroziele je Tag.
+- belastung ist nur Kontext (einfaches Kalorien-Verhältnis, keine Garmin-Belastung) – erfinde keine Schwellenwerte. Schlafphasen, Effizienz, Wachzeit, Bettzeit und Atemfrequenz (letzte_nacht, baselines.atemfrequenz) nutze nur, wenn vorhanden (null = unbekannt), und nur im Vergleich zur eigenen Baseline. letzte_nacht.schlaf_quelle="fallback_sleep" heißt: sehr kurze Nacht, die Oura nicht als Hauptschlaf gewertet hat – die Nachtwerte stammen aus der längsten Schlafsession dieser Nacht; benenne die kurze Nacht ausdrücklich. ernaehrung_letzte_3_tage enthält Ist-Makros und Makroziele je Tag.
 - Sprache: Deutsch, informelles "du".
 
 Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor oder danach, kein Markdown-Codeblock:

@@ -48,6 +48,7 @@ const TESTS = [
   { file: 'run-066b-sdk13-start.js', args: [] },
   { file: 'run-069-plan-aktuell.js', args: [] },
   { file: 'run-070-diagnose.js', args: [] },
+  { file: 'run-071-kurze-nacht.js', args: [] },
 ];
 
 function statusFor(code) {

@@ -1297,3 +1297,17 @@ GRANT SELECT ON views.food_log_zutaten TO fuelofit_ro;
 -- ===== Grundlagen-Effizienz (067a, Migration 033_lauf_effizienz_grundlage.sql) =====
 -- views.lauf_effizienz_grundlage und views.lauf_effizienz_grundlage_trend stehen NUR in Migration 033 (brauchen
 -- views.lauf_effizienz aus 032 und views.lauf_kilometer) -- nach 032 ausfuehren.
+
+-- ===== Streckenerkennung nach GPS-Verlauf + Streckennamen (072, Migration 035_strecken_gps_verlauf.sql) =====
+-- raw.route_names (Firestore users/{uid}/routeNames/{strecke_id} {name, updatedAt}, sync.py, nur full) steht hier,
+-- damit sync.py bei einem Neuaufbau laeuft. raw.garmin_fit_spur, raw.garmin_fit_strecke_neuzuordnung, die neuen
+-- Spalten an raw.garmin_fit_strecken/_session, views.strecken und strecke_name in lauf_kilometer/aktivitaet_runden/
+-- training_sessions/lauf_effizienz stehen NUR in Migration 035 (braucht 014-034) -- als letzte ausfuehren.
+CREATE TABLE IF NOT EXISTS raw.route_names (
+  id text PRIMARY KEY,            -- strecke_id als Text
+  day date,                       -- immer NULL (mode=full)
+  data jsonb NOT NULL,
+  synced_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz
+);
+GRANT SELECT, INSERT, UPDATE ON raw.route_names TO fuelofit_sync;

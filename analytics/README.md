@@ -156,6 +156,13 @@ kein Fit) und `views.lauf_effizienz_grundlage_trend` (`ebene` 'strecke' fuer Str
 Nachtwerten ohne Feld = 'long_sleep', ohne Nachtwerte NULL). 'fallback_sleep' = sehr kurze Nacht, die Oura nicht als
 long_sleep fuehrt (Regel im Kopf von `migrations/034_sleep_source.sql`).
 
+**035 (Aufgabe 072, 22.12.2026)**: Streckenerkennung fuer Laeufe nach GPS-Verlauf statt Start/Ziel+Distanz (Regeln im
+Kopf von `migrations/035_strecken_gps_verlauf.sql`, Code `vps/garmin/strecken_gps.py` in fuelofit-functions; live in
+`fit_sync.py`, einmalige Neuzuordnung `strecken_neuzuordnung_072.py`). Neu `raw.garmin_fit_spur` (GPS nur in raw),
+`raw.garmin_fit_strecke_neuzuordnung`, `raw.route_names` (Firestore `routeNames`, sync.py ALWAYS_FULL), `views.strecken`
+und `strecke_name` in lauf_kilometer/aktivitaet_runden/training_sessions/lauf_effizienz. Sicherung vor der Neuzuordnung:
+`raw.bak072_garmin_fit_strecken`, `raw.bak072_session_strecke`.
+
 ## Collections, die bewusst NICHT in der Analyse-DB liegen
 
 Siehe `docs/datenmodell.md` Abschnitt 7c: alle Secret-Felder, `settings/*`, `integrations/*`,

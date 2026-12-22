@@ -1860,6 +1860,27 @@
     <div id="zirkel-timer-body" class="iv-timer-body"></div>
   </div>
 
+  <!-- Streckenname (072): users/{uid}/routeNames/{streckeId}, Strecke = GPS-Verlauf (VPS) -->
+  <div id="route-name-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--fo-scrim);z-index:9999;align-items:flex-end;" onclick="if(event.target===this)closeRouteName()">
+    <div class="fo-sheet" style="width:100%;max-width:500px;margin:0 auto;">
+      <div class="fo-sheet__head">
+        <h3 class="fo-sheet__title">Streckenname</h3>
+      </div>
+      <div class="fo-sheet__body">
+        <div id="route-name-sub" class="fo-help" style="font-size:var(--fo-fs-small);"></div>
+        <div class="fo-field">
+          <label class="fo-label" for="route-name-text">Name</label>
+          <input id="route-name-text" class="fo-input" type="text" maxlength="60" style="min-width:0;width:100%;" placeholder="z. B. Hausrunde">
+        </div>
+        <div class="fo-help" style="font-size:var(--fo-fs-small);">Gilt für alle Läufe dieser Strecke. Leer = nur Nummer.</div>
+      </div>
+      <div class="fo-sheet__foot" style="padding-bottom:max(80px, env(safe-area-inset-bottom, 80px));">
+        <button class="fo-btn fo-btn--secondary" type="button" onclick="closeRouteName()">Abbrechen</button>
+        <button class="fo-btn fo-btn--primary" type="button" onclick="saveRouteName()" style="flex:2;">Speichern</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Aktivitäts-Notiz (042): Notiz + Sensor-Vermerk je Garmin-Aktivität, users/{uid}/activityNotes/{activityId} -->
   <div id="activity-note-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--fo-scrim);z-index:9999;align-items:flex-end;" onclick="if(event.target===this)closeActivityNote()">
     <div class="fo-sheet" style="width:100%;max-width:500px;margin:0 auto;">
@@ -2167,7 +2188,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-18 11:37';
+    const APP_BUILD = '2026-12-22 10:50';
     console.info('Fuelofit Build:', APP_BUILD);
     const buildMarkerText = 'Build: ' + APP_BUILD + (fsCacheOff ? ' · Cache aus' : '');
     document.addEventListener('DOMContentLoaded', () => {
@@ -2217,6 +2238,7 @@
     // ginge beim nächsten Ingest derselben Aktivität verloren. Gleiches Muster wie garminHidden/garminLinks.
     let gearAll = [];                     // [{ id, name, typ, start_km, wechsel_km, aktiv, standard, standard_seit, angelegt_am, ausgemustert_am }]
     let gearAssignByActivity = new Map(); // activityId (String) -> { gearId, quelle, at }
+    let routeNamesById = new Map();       // 072: strecke_id (String) -> { name, updatedAt }
     let activityNotesById = new Map();    // 042: Garmin-activityId (String) -> { text, ohneBrustgurt, ohnePod, updatedAt }
 
     // ciqSteps/{heute} (Phase 1c, Connect-IQ-Proof-of-Concept, 01.11.2026): Tagesschritte, die eine
@@ -2294,6 +2316,7 @@
     const userGearCol = () => collection(db, 'users', userId, 'gear'); // Ausrüstung (028b), nur von der App geschrieben
     const userGearAssignCol = () => collection(db, 'users', userId, 'gearAssignments'); // Lauf -> Schuh (028b), Doc-ID = Garmin-activityId
     const userActivityNotesCol = () => collection(db, 'users', userId, 'activityNotes'); // 042: Notiz + Sensor-Vermerk je Garmin-Aktivität, Doc-ID = Garmin-activityId, nur von der App geschrieben
+    const userRouteNamesCol = () => collection(db, 'users', userId, 'routeNames'); // 072: Streckenname je strecke_id (Doc-ID), nur von der App geschrieben, Sync -> Postgres views.strecken
     const userRunAnalysisDoc = id => doc(db, 'users', userId, 'runAnalysis', String(id)); // 063: Lauf-Auswertung je Garmin-activityId, nur von ingestGarmin (VPS) geschrieben, App liest nur - einzeln beim Aufklappen
     const userCiqStepsDoc = date => doc(db, 'users', userId, 'ciqSteps', date); // von ingestCiqSteps (Cloud Function) befüllt, nur gelesen - nur das Tagesdokument, nie die samples-Subcollection (R6)
 
@@ -2398,11 +2421,18 @@
       ]);
       // Ausrüstung (028b): eigene Fehlerbehandlung - ein Lesefehler hier darf den Garmin-Load nicht stoppen.
       // Bei Fehler bleibt der bisherige Stand stehen und es wird NICHT automatisch zugeordnet.
-      const [gearSnap, gearAssignSnap, notesSnap] = await Promise.all([
+      const [gearSnap, gearAssignSnap, notesSnap, routeNamesSnap] = await Promise.all([
         getDocs(userGearCol()).catch(e => { console.warn('gear load error:', e); return null; }),
         getDocs(userGearAssignCol()).catch(e => { console.warn('gearAssignments load error:', e); return null; }),
         getDocs(userActivityNotesCol()).catch(e => { console.warn('activityNotes load error:', e); return null; }), // 042, klein (nur manuell befüllt)
+        getDocs(userRouteNamesCol()).catch(e => { console.warn('routeNames load error:', e); return null; }), // 072, klein (nur manuell befüllt)
       ]);
+      if (routeNamesSnap) {
+        const nextRoutes = new Map();
+        routeNamesSnap.forEach(d => nextRoutes.set(String(d.id), d.data() || {}));
+        routeNamesById = nextRoutes;
+        window.routeNamesById = routeNamesById;
+      }
       if (notesSnap) {
         const nextNotes = new Map();
         notesSnap.forEach(d => nextNotes.set(String(d.id), d.data() || {}));
@@ -6737,7 +6767,8 @@
       'plan-zirkel-pick-modal',
       'zirkel-timer-modal',
       'workout-builder-modal',
-      'activity-note-modal'
+      'activity-note-modal',
+      'route-name-modal'
     ];
 
     // Wenn ein Modal geöffnet wird, pushState damit Back-Button es schließen kann
@@ -7920,7 +7951,9 @@
         <table class="ra-vergleich" style="border-collapse:collapse;font-size:12px;width:100%;"><tr><th style="text-align:left;padding:2px 4px;">Datum</th><th ${th}>Zeit</th><th ${th}>Pace</th><th ${th}>Ø-HF</th><th ${th}>Eff.</th></tr>
         <tr style="font-weight:600;"><td style="padding:2px 4px;">heute</td><td ${td}>${raDur(a.timerSek)}</td><td ${td}>${raPace(a.paceSekKm)}</td><td ${td}>${a.hfAvg === null ? '–' : fmt(a.hfAvg)}</td><td ${td}>${a.effizienz === null ? '–' : fmt(a.effizienz, 3)}</td></tr>${vRows}</table>` : '';
       const saetze = runAnalysisSaetze(a).map(t => `<div class="ra-satz">${escHtml(t)}</div>`).join('');
-      return `${saetze ? `<div style="margin-bottom:6px;color:var(--fo-text);">${saetze}</div>` : ''}<div style="color:var(--fo-text);">${kv}</div>${driftTbl}${kmTbl}${vTbl}`;
+      const sid = raStreckeId(a);
+      const strecke = sid === null ? '' : `<div class="ra-strecke" role="button" tabindex="0" style="cursor:pointer;margin-bottom:4px;color:var(--fo-text);" onclick="event.stopPropagation();openRouteName(${sid})">Strecke: <span class="ra-strecke-name" style="font-weight:600;">${escHtml(routeLabel(sid))}</span> <span style="color:var(--fo-primary);">✎</span></div>`;
+      return `${strecke}${saetze ? `<div style="margin-bottom:6px;color:var(--fo-text);">${saetze}</div>` : ''}<div style="color:var(--fo-text);">${kv}</div>${driftTbl}${kmTbl}${vTbl}`;
     }
 
     function runAnalysisHtml(activityId) {
@@ -7940,6 +7973,49 @@
         ${open ? `<div class="run-analysis-body" style="padding:4px 0 2px;">${body}</div>` : ''}
       </div>`;
     }
+
+    // Strecke (072): strecke_id nach GPS-Verlauf (VPS), Name aus users/{uid}/routeNames/{id}
+    function raStreckeId(a) {
+      if (!a || a.indoor) return null;
+      const id = (a.streckeId !== undefined && a.streckeId !== null) ? a.streckeId : (a.vergleich ? a.vergleich.streckeId : null);
+      return Number.isInteger(id) && id > 0 ? id : null;
+    }
+    function routeLabel(id) {
+      const n = routeNamesById.get(String(id));
+      const name = n && typeof n.name === 'string' ? n.name.trim() : '';
+      return name || `#${id}`;
+    }
+    let routeNameEditId = null;
+    window.openRouteName = function(streckeId) {
+      const id = Number(streckeId);
+      if (!Number.isInteger(id) || id <= 0) return;
+      routeNameEditId = id;
+      const n = routeNamesById.get(String(id)) || {};
+      document.getElementById('route-name-text').value = n.name || '';
+      document.getElementById('route-name-sub').textContent = `Strecke #${id}`;
+      document.getElementById('route-name-modal').style.display = 'flex';
+      pushModalState();
+    };
+    window.closeRouteName = function() {
+      document.getElementById('route-name-modal').style.display = 'none';
+      routeNameEditId = null;
+    };
+    window.saveRouteName = async function() {
+      const id = routeNameEditId;
+      if (!id) return;
+      const data = { name: document.getElementById('route-name-text').value.trim().slice(0, 60), updatedAt: new Date().toISOString() };
+      try {
+        await setDoc(doc(userRouteNamesCol(), String(id)), data);
+        routeNamesById.set(String(id), data);
+        window.routeNamesById = routeNamesById;
+        closeRouteName();
+        document.querySelectorAll('.run-analysis').forEach(el => { el.outerHTML = runAnalysisHtml(el.dataset.activityId); });
+        showToast('Streckenname gespeichert', 'ok');
+      } catch (err) {
+        console.error('saveRouteName error:', err);
+        showToast('Streckenname speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
+      }
+    };
 
     // Garmin-Lauf mit Auswertung (063a: gleiche Bedingung für Letzte Einträge, Übersicht und Plan)
     function isGarminRunEntry(e) {

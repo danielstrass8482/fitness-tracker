@@ -62,6 +62,7 @@ leere Collections)
 | `gearAssignments` (028b, 21.11.2026, neu/additiv) | `{activityId}` | 0 | – | – | Bewegung (Zuordnung Lauf → Schuh) |
 | `activityNotes` (042, 24.11.2026, neu/additiv) | `{activityId}` | 1 | – | – | Bewegung (Notiz + Sensor-Vermerk je Garmin-Aktivität) |
 | `runAnalysis` (063, 04.12.2026, neu/additiv) | `{activityId}` | 15 (Backfill ab 22.10.2026) | – | ~2,8 KB/Dok. | Bewegung (Lauf-Auswertung, nur Server schreibt) |
+| `routeNames` (072, 22.12.2026, neu/additiv) | `{strecke_id}` | 0 | – | < 0,1 KB/Dok. | Bewegung (Streckenname je strecke_id, nur App schreibt) |
 | `data` | – | 0 | – | – | toter Code (`userCol()`, kein Aufruf) |
 
 Rekursive Suche nach Subcollections: `listCollectionIds` auf allen Dokumenten der kleinen Collections
@@ -399,7 +400,11 @@ sind also wie jedes Feld indiziert. Es gibt keine Index-Ausnahmen für sie.
   laeufe[≤5] {datum, distM, timerSek, paceSekKm, hf, effizienz}, rangPace, rangVon, paceDiffSek,
   effizienzDiffPct, effizienzAnzahl}` (letzte 5 Läufe gleicher `strecke_id` vor diesem Lauf, ganze FIT-Historie;
   null bei Laufband/ohne Strecke), `updatedAt` (Server, nur bei inhaltlicher Änderung). Fehlende Werte = null.
-  Keine Koordinaten/GPS. Nicht nach Postgres exportiert (stammt aus Postgres).
+  Keine Koordinaten/GPS. Nicht nach Postgres exportiert (stammt aus Postgres). Seit 072 (22.12.2026) zusätzlich optional
+  `streckeId` (oben im Dokument, auch ohne Vorläufe; null bei Laufband/ohne GPS) = strecke_id nach GPS-Verlauf.
+- `routeNames/{strecke_id}` (072) = `{name (max. 60 Zeichen, '' = unbenannt), updatedAt (ISO)}` – Streckenname, gesetzt
+  in der App (Lauf-Auswertung → „Strecke: … ✎“, `saveRouteName`, `set()` ohne merge). Doc-ID = `strecke_id` aus Postgres
+  (`raw.garmin_fit_strecken`). Nur Anzeige/Auswertung (Connector `views.strecken.name`, `strecke_name`).
 - `stravaAthletes/{id}.userId` → `{uid}`. `oura_tokens/{uid}` ↔ `users/{uid}`.
 - Tagesschlüssel `YYYY-MM-DD` verbinden `garminDaily`, `ciqSteps`, `oura_daily`, `dailyCheck` mit
   `entries.datum`/`logEntries.date`. `garminActivities.startLocal` ordnet über das Datum zu.
@@ -687,6 +692,7 @@ Wiederaufbau: `analytics/README.md`.
 | `gearAssignments` (028b) | `users/{uid}/` | – | nur full |
 | `activityNotes` (042) | `users/{uid}/` | – | nur full (sync.py: in jedem Lauf, ALWAYS_FULL) |
 | `runAnalysis` (063) | `users/{uid}/` | – | nicht exportiert (abgeleitet aus `raw.garmin_fit_*`) |
+| `routeNames` (072) | `users/{uid}/` | – | nur full (sync.py: in jedem Lauf, ALWAYS_FULL) |
 | `foods` | Top-Level | – | nur full |
 | `recipes` | `users/{uid}/` | – | nur full |
 | `weeklyStats` | `users/{uid}/` | – | nur full |
@@ -892,3 +898,5 @@ Ausgabe enthielt aber nur Feldnamen, Typen und Kategorie-Werte.
 **Lauf-Effizienz-Trend (067, 09.12.2026)**: keine Firestore-Änderung, App unverändert. Migration `analytics/migrations/032_lauf_effizienz.sql`: neu `views.lauf_effizienz` (je Lauf mit `hf_verwertbar`, ohne Laufband: `strecke_id`, `distanz_km`, `pace_min_km`/`pace_sek_km`, `hf_avg`, `hf_avg_ab_km2`, `effizienz` (= runAnalysis.effizienz aus 063), `effizienz_ab_km2`, `temp_c_mittel`, `taupunkt_c_mittel`, `wetter_quelle`, `hm_auf`, `drift_pct`, `hf_quelle`) und `views.lauf_effizienz_trend` (Strecken mit ≥ 5 Läufen; `effizienz_bereinigt` = `effizienz` − Steigung × (`temp_c_mittel` − 15 °C), Steigung aus linearer Regression je Strecke ab n ≥ 10, sonst global, sonst keine Bereinigung; gleitender Median der letzten 5 Läufe; Modellspalten `modell`, `modell_n`, `steigung_pro_grad`, `modell_r2`). Keine GPS-Spalten.
 
 **Grundlagen-Effizienz (067a, 15.12.2026)**: keine Firestore-Änderung, App unverändert. Migration `analytics/migrations/033_lauf_effizienz_grundlage.sql`: neu `views.lauf_effizienz_grundlage` (je Lauf aus `lauf_effizienz`: `km_gewertet`, `km_im_band`, `km_unter_band`, `km_ueber_band`, `im_trend`, `hf_median_band`, `pace_median_band_min_km`, `effizienz_grundlage` = Median der km-Effizienz ab km 2 mit Ø-HF 140–155 bpm, mind. 3 km, `pace_bei_hf150_min_km`, `temp_c_mittel`, `hf_band_min`/`hf_band_max`) und `views.lauf_effizienz_grundlage_trend` (`ebene` 'strecke'/'alle', `reihe`, Temperaturbereinigung wie 067 auf 15 °C, gleitender Median 5, Modellspalten). Keine GPS-Spalten.
+
+**Streckenerkennung nach GPS-Verlauf + Streckennamen (072, 22.12.2026)**: Firestore additiv `users/{uid}/routeNames/{strecke_id}` (App schreibt, Regel wie alle `users/{uid}/*`-Subcollections) und optional `runAnalysis.streckeId`. Migration `analytics/migrations/035_strecken_gps_verlauf.sql`: Läufe (`fit_sport` running) bekommen `strecke_id` über den ganzen GPS-Verlauf (`vps/garmin/strecken_gps.py`: 50-m-Resampling, Überdeckung ≤ 50 m beidseitig ≥ 90 %, gleiche Richtung; Gegenrichtung = eigene ID mit `richtung_umgekehrt_zu`; Referenz = Medoid-Lauf). Neu in raw: `garmin_fit_spur` (resampelte Spur, GPS nur hier), `garmin_fit_strecke_neuzuordnung` (Protokoll alt → neu), `route_names`; Spalten `garmin_fit_strecken.raum/methode/ref_activity_id/richtung_umgekehrt_zu`, `garmin_fit_session.ueberdeckung_pct`. Rad/Wandern/Gehen behalten die 022-Methode (nur gegen `raum='alt'`). Einmalige Neuzuordnung 22.12.2026 (`strecken_neuzuordnung_072.py`; Sicherung `raw.bak072_*`). Neu `views.strecken` (strecke_id, name, erstellt_am, sportraum, methode, richtung_umgekehrt_zu, aktivitaeten, name_geaendert_am); `strecke_name` (+ `strecke_ueberdeckung_pct`) an `lauf_kilometer`, `aktivitaet_runden`, `training_sessions` (dort auch `strecke_id`), `lauf_effizienz` (nur `strecke_name`). Keine Koordinaten in Views.

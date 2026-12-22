@@ -198,3 +198,6 @@ zusätzliche Nutzen einer zweiten, entfernten Ausführung ist bei einer Ein-Pers
 
 - `run-069-plan-aktuell.js` (Aufgabe 069 NB1): Wochenwechsel bei offener App, gecachte Folgewochen werden neu
   geprüft, laufender Zirkel-Timer/Editor bleiben unberührt, offline bleibt der Cache-Stand.
+- `run-072-streckenname.js` (Aufgabe 072): Lauf-Auswertung zeigt "Strecke: <Name oder #id> ✎" (`streckeId`, sonst
+  `vergleich.streckeId`; Laufband ohne Zeile), App-Dialog `route-name-modal` (Zurück schließt), Speichern =
+  1 geblockter Write `users/{uid}/routeNames/{id}` `{name, updatedAt}`, Name sofort in allen Läufen der Strecke, escHtml, 360 px.

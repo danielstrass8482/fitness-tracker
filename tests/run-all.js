@@ -50,6 +50,7 @@ const TESTS = [
   { file: 'run-070-diagnose.js', args: [] },
   { file: 'run-071-kurze-nacht.js', args: [] },
   { file: 'run-072-streckenname.js', args: [] },
+  { file: 'run-073-hm-plan.js', args: [] },
 ];
 
 function statusFor(code) {

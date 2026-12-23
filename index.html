@@ -1237,6 +1237,7 @@
 
       <!-- Trainingsplan -->
       <div id="training-plan-subtab" class="subtab-content active">
+        <div id="plan-switch" style="display:none;margin-bottom:12px;"></div>
         <div id="training-plan-container" style="padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px));"></div>
       </div>
     </div>
@@ -1861,6 +1862,40 @@
   </div>
 
   <!-- Streckenname (072): users/{uid}/routeNames/{streckeId}, Strecke = GPS-Verlauf (VPS) -->
+  <!-- 073: Soll/Ist einer Einheit und Split-Squat-Gewicht (weitere Pläne) -->
+  <div id="plan-detail-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--fo-scrim);z-index:9999;align-items:flex-end;" onclick="if(event.target===this)closePlanDetail()">
+    <div class="fo-sheet" style="width:100%;max-width:500px;margin:0 auto;">
+      <div class="fo-sheet__head">
+        <h3 id="plan-detail-title" class="fo-sheet__title"></h3>
+      </div>
+      <div class="fo-sheet__body">
+        <div id="plan-detail-sub" class="fo-help" style="font-size:var(--fo-fs-small);margin-bottom:8px;"></div>
+        <div id="plan-detail-body"></div>
+      </div>
+      <div class="fo-sheet__foot" style="padding-bottom:max(80px, env(safe-area-inset-bottom, 80px));">
+        <button class="fo-btn fo-btn--secondary" type="button" onclick="closePlanDetail()">Schließen</button>
+        <button id="plan-detail-save" class="fo-btn fo-btn--primary" type="button" onclick="savePlanDetail()" style="flex:2;">Speichern</button>
+      </div>
+    </div>
+  </div>
+  <div id="plan-weight-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--fo-scrim);z-index:9999;align-items:flex-end;" onclick="if(event.target===this)closePlanWeight()">
+    <div class="fo-sheet" style="width:100%;max-width:500px;margin:0 auto;">
+      <div class="fo-sheet__head">
+        <h3 class="fo-sheet__title">Split-Squat-Gewicht</h3>
+      </div>
+      <div class="fo-sheet__body">
+        <div class="fo-field">
+          <label class="fo-label" for="plan-weight-input">Gewicht (kg)</label>
+          <input id="plan-weight-input" class="fo-input" type="text" inputmode="decimal" autocomplete="off" style="min-width:0;width:100%;">
+        </div>
+        <div class="fo-help" style="font-size:var(--fo-fs-small);">Gilt ab heute für alle künftigen Zirkel dieses Plans. Erledigte Zirkel bleiben unverändert.</div>
+      </div>
+      <div class="fo-sheet__foot" style="padding-bottom:max(80px, env(safe-area-inset-bottom, 80px));">
+        <button class="fo-btn fo-btn--secondary" type="button" onclick="closePlanWeight()">Abbrechen</button>
+        <button class="fo-btn fo-btn--primary" type="button" onclick="savePlanWeight()" style="flex:2;">Speichern</button>
+      </div>
+    </div>
+  </div>
   <div id="route-name-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--fo-scrim);z-index:9999;align-items:flex-end;" onclick="if(event.target===this)closeRouteName()">
     <div class="fo-sheet" style="width:100%;max-width:500px;margin:0 auto;">
       <div class="fo-sheet__head">
@@ -2188,7 +2223,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-22 10:50';
+    const APP_BUILD = '2026-12-23 15:14';
     console.info('Fuelofit Build:', APP_BUILD);
     const buildMarkerText = 'Build: ' + APP_BUILD + (fsCacheOff ? ' · Cache aus' : '');
     document.addEventListener('DOMContentLoaded', () => {
@@ -2211,6 +2246,7 @@
     let trainingPlan = {};        // aktueller Plan { mo: [unit], di: [...], ... } – users/{uid}/trainingplans/{Montag}
     let trainingPlanFrom = null;  // Montag (yyyy-mm-dd), ab dem die aktuelle Version gilt
     let planWeekPlans = {};       // vergangene Wochen: { [Montag der Woche]: { plan, from } }
+    let extraPlans = [];          // 073: weitere benannte Pläne (users/{uid}/plans), z. B. Halbmarathon-Vorbereitung
     let trainingPlanMonday = null; // 069: Montag der Woche, für die trainingPlan aufgelöst wurde
     let planRolledFor = null;      // 069: letzter beim Wochenwechsel behandelter Montag
     let planLastRefreshAt = 0;     // 069: letzter Plan-Abruf (Drosselung bei Rückkehr)
@@ -2306,6 +2342,7 @@
     const userRecipeCol = () => collection(db, 'users', userId, 'recipes');
     const userLogCol = () => collection(db, 'users', userId, 'logEntries');
     const userTrainingCol = () => collection(db, 'users', userId, 'entries');
+    const userPlansCol = () => collection(db, 'users', userId, 'plans'); // 073: weitere benannte Pläne, ein Dokument je Plan
     const userPlanCol = () => collection(db, 'users', userId, 'trainingplans'); // Plan-Versionen, Doc-ID = Montag ab dem gültig
     const userIntervalTemplateCol = () => collection(db, 'users', userId, 'intervalTemplates'); // Intervall-Zirkel-Vorlagen, Doc-ID = Vorlagen-ID
     const userOuraDailyCol = () => collection(db, 'users', userId, 'oura_daily'); // Oura-Tageswerte aus dem Sync (Cloud Function). Schritte: Kalorien-Fallback (getKcalStepsForDate) und ab 15.11.2026 Tagesquelle ohne Garmin-Wert (getStepsSourceForDate)
@@ -2886,6 +2923,7 @@
         ]);
         const [cachedPlanFrom, cachedPlanWeeks] = await Promise.all([cacheGet('trainingplan_from'), cacheGet('trainingplan_weeks')]);
         const cachedPlanMonday = await cacheGet('trainingplan_monday');
+        const cachedExtraPlans = await cacheGet('extraPlans');
         const [cachedCustomTypes, cachedIntervalTemplates, cachedExerciseSettings, cachedSubjectiveStatusHistory] = await Promise.all([cacheGet('customTrainingTypes'), cacheGet('intervalTemplates'), cacheGet('exerciseSettings'), cacheGet('subjectiveStatusHistory')]);
         // Tagescheck für heute synchron mitladen, damit die Karte im SELBEN ersten Render wie der Rest
         // der Übersicht erscheint (renderAll → renderDailyCheckCard), nicht erst nach initDailyCheck
@@ -2924,6 +2962,7 @@
         if (cachedSettings) { settings = { ...settings, ...cachedSettings }; }
         if (cachedPlan) { trainingPlan = normalizeTrainingPlan(cachedPlan); trainingPlanFrom = cachedPlanFrom || null; trainingPlanMonday = cachedPlanMonday || null; }
         if (cachedPlanWeeks) { planWeekPlans = cachedPlanWeeks; }
+        if (Array.isArray(cachedExtraPlans)) { extraPlans = cachedExtraPlans; bumpDataVersion(); }
         if (cachedOuraDaily?.length) {
           ouraDaily = {};
           for (const d of cachedOuraDaily) { if (d.date) ouraDaily[d.date] = d; }
@@ -3150,6 +3189,8 @@
           // Load Trainingsplan (aktuelle Version, ggf. Migration aus settings/trainingplan) – intern
           // bereits try/catch-geschützt (fällt auf settings/trainingplan zurück), kann nicht mehr werfen
           loadCurrentTrainingPlan(),
+          // 073: weitere Pläne; bei Fehler bleibt der Cache-Stand
+          loadExtraPlans().catch(e => console.warn('Weitere Pläne nicht ladbar:', e)),
         ]);
 
         foodDB = [];
@@ -3196,7 +3237,9 @@
 
         saveToCache();
 
+        xpServerReady = true; // 073
         renderAll();
+        xpScheduleStand();
         hideLoadErrorNotice(); // vorheriger Fehler-Hinweis (falls sichtbar) nach erfolgreichem Load wieder weg
 
       } catch (err) {
@@ -6768,7 +6811,9 @@
       'zirkel-timer-modal',
       'workout-builder-modal',
       'activity-note-modal',
-      'route-name-modal'
+      'route-name-modal',
+      'plan-detail-modal',
+      'plan-weight-modal'
     ];
 
     // Wenn ein Modal geöffnet wird, pushState damit Back-Button es schließen kann
@@ -7755,6 +7800,7 @@
     };
 
     function renderTrainingHistory() {
+      xpScheduleStand(); // 073: Plan-Status nach geänderten Einträgen abgleichen
       try { renderWeightHints(); } catch (e) { console.warn('Waagen-Hinweis:', e); }
       const container = document.getElementById('training-history');
       if (!container) return;
@@ -8881,9 +8927,16 @@
       const dayIdx = (new Date(dateStr + 'T12:00:00').getDay() + 6) % 7;
       const monday = planYmd(new Date(new Date(dateStr + 'T12:00:00').getTime() - dayIdx * 86400000));
       const weekPlan = planForWeek(monday) || {};
-      return weekPlan[PLAN_DAYS[dayIdx].key] || [];
+      // 073: im Zeitraum eines weiteren Plans dessen Einheiten + die nicht ersetzten aus "Mein Plan"
+      const p = xpActivePlan(dateStr);
+      return (p ? xpUnits(p, dateStr) : []).concat(planMeinUnits(weekPlan[PLAN_DAYS[dayIdx].key], dateStr));
     }
     function dailyCheckPlanUnitSummary(u) {
+      const p = u.planId ? xpById(u.planId) : null; // 073
+      const plan = p ? { plan: p.name, titel: u.titel, vorgaben: [xpTeileText(p, u), xpVorgabeText(p, u)].filter(Boolean).join(' · ') || null } : u.optional ? { plan: 'Mein Plan', optional: true } : {};
+      return { ...dailyCheckPlanUnitBase(u), ...plan };
+    }
+    function dailyCheckPlanUnitBase(u) {
       return u.typ === 'zirkel'
         ? { id: u.id, typ: 'zirkel', runden: u.runden, dauer_min: u.dauerMin,
             uebungen: (u.uebungen || []).map(x => ({ typ: x.typ, variant: x.variant, mode: x.mode, holdSec: x.holdSec, wdh: x.wdh, ...gewichtKgField(gewichtKgOf(x)) })) } // 060a: gewichtKg
@@ -8905,7 +8958,7 @@
       let kcal = 0;
       for (const u of dailyCheckPlanUnitsForDay(dateStr)) {
         if (!u || u.typ === 'ruhetag') continue;
-        if (entries.some(e => (e.planUnitId && e.planUnitId === u.id) || e.typ === u.typ)) continue; // schon erfasst
+        if (planUnitRecorded(u, dateStr, entries)) continue; // schon erfasst
         const entry = {
           datum: dateStr, typ: u.typ, variant: u.variant || '', source: 'plan', planUnitId: u.id,
           distanz: u.distanzKm || 0, zeit: u.dauerMin > 0 ? planMinToZeit(u.dauerMin) : '', notiz: u.notiz || '',
@@ -9383,7 +9436,7 @@
       // erledigt: wie plannedOpenUnitsKcal (gleiche planUnitId oder gleicher typ)
       const planToday = dailyCheckPlanUnitsForDay(todayStr).map(u => ({
         ...dailyCheckPlanUnitSummary(u),
-        erledigt: u.typ === 'ruhetag' ? false : todayEntries.some(e => (e.planUnitId && e.planUnitId === u.id) || e.typ === u.typ)
+        erledigt: u.typ === 'ruhetag' ? false : planUnitRecorded(u, todayStr, todayEntries)
       }));
 
       const belastung = dailyCheckLoad(todayStr);
@@ -9898,6 +9951,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     // Öffnet den Training-Tab, Unterbereich Plan, auf der aktuellen Woche (Link "Planvorschlag für heute").
     window.openPlanToday = function() {
       switchTab('training');
+      planViewId = null; xpTab = 'heute'; // 073: automatisch der heute gültige Plan
       document.querySelector('[data-subtab="training-plan"]')?.click();
       shiftPlanWeek(0);
     };
@@ -10977,6 +11031,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       planChecked.clear();
       planLastRefreshAt = Date.now();
       loadPlanForWeek(current).then(() => { if (planWeekOffset !== 0) renderTrainingPlan(); });
+      if (extraPlans.length) loadExtraPlans().then(() => { renderTrainingPlan(); renderFoodLog(); }).catch(e => console.warn('Weitere Pläne nicht ladbar:', e)); // 073
     }
     window.addEventListener('online', () => { planChecked.clear(); planOnResume(); });
 
@@ -11371,7 +11426,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       // Aktionen: akzeptierter Ruhetag → nur "Rückgängig" (nur am selben Tag, siehe Task 1); sonst
       // ggf. "Pause gemacht" (nur Ruhetag) + immer "Vorschlag verwerfen".
       // 034: "In Plan übernehmen" (nur am selben Tag) schreibt den Vorschlag als neue Planversion.
-      const adoptBtn = sameDay ? `<button class="fo-btn fo-btn--secondary fo-btn--sm" type="button" onclick="adoptDailyCheckSuggestion()" style="margin-top:4px;margin-right:6px;">In Plan übernehmen</button>` : '';
+      const adoptBtn = sameDay && !extraPlans.some(p => xpUnits(p, ds).some(x => x.id === suggestion.originalUnitId)) ? `<button class="fo-btn fo-btn--secondary fo-btn--sm" type="button" onclick="adoptDailyCheckSuggestion()" style="margin-top:4px;margin-right:6px;">In Plan übernehmen</button>` : '';
       const actions = accepted
         ? adoptBtn + (sameDay ? `<button class="fo-btn fo-btn--ghost fo-btn--sm" type="button" onclick="undoDailyCheckRestSuggestion()" style="margin-top:4px;">Rückgängig</button>` : '')
         : `${isRuhetag ? `<button class="fo-btn fo-btn--secondary fo-btn--sm" type="button" onclick="acceptDailyCheckRestSuggestion()" style="margin-top:4px;margin-right:6px;">Pause gemacht</button>` : ''}${adoptBtn}<button class="fo-btn fo-btn--ghost fo-btn--sm" type="button" onclick="dismissDailyCheckSuggestion()" style="margin-top:4px;">Vorschlag verwerfen</button>`;
@@ -11514,11 +11569,13 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       if (!container) return;
       // Nur rendern wenn sichtbar; Editor nicht durch Hintergrund-Sync zurücksetzen
       if (!force && !document.getElementById('training-plan-subtab')?.classList.contains('active')) return;
+      renderPlanSwitch();
       if (planEditMode) {
         if (force) renderPlanEditor(container);
         return;
       }
-      renderPlanWeek(container);
+      const xp = xpById(xpCurrentViewId());
+      if (xp) renderExtraPlan(container, xp); else renderPlanWeek(container);
     }
     window.renderTrainingPlan = renderTrainingPlan;
 
@@ -11537,6 +11594,545 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       });
       return map;
     }
+
+    // ── 073: Weitere benannte Pläne neben "Mein Plan" (z. B. Halbmarathon-Vorbereitung) ─────────────
+    // users/{uid}/plans/{planId} (ein Dokument je Plan): { name, rennen, start, ende, renntag, renntempo,
+    //   aktiv, ersetzt:{ typen, zirkelTage }, splitSquatKg:[{ab, kg}], vorlagen:{ [key]: Zirkel },
+    //   wochen:{ [Montag]: { nr, phase, mo..so:[unit] } }, stand:{ [unitId]: {status, entryId, istKm} },
+    //   manuell:{ [unitId]: {entryId, status} | null } }
+    // unit = Plan-Einheit wie in trainingplans (id, typ, distanzKm …) plus art (lauf|zirkel|rennen), titel,
+    // teile[], vorgabe{}, vorlage (Zirkel: Schlüssel in vorlagen), ursprungsDatum. Datum = Montag + Wochentag.
+    // Abhaken, Zirkel-Start, Makro-Prognose und Tagescheck laufen über dieselben Funktionen wie "Mein Plan".
+    // Im Zeitraum eines aktiven Plans blendet "Mein Plan" die ersetzten Einheiten nur aus (Daten unverändert).
+    // "stand" ist nur ein Abzug des hier berechneten Status für die Analyse-DB; angezeigt wird immer xpMatchWeek.
+    const XP_DONE_SHARE = 0.85;      // Lauf erledigt ab 85 % der geplanten Distanz, darunter "teilweise"
+    const XP_SKIPPED_AFTER_DAYS = 2; // offene Einheit frühestens 2 Tage später "ausgelassen" (Garmin-Verzug)
+    const XP_STATUS_LABEL = { offen: 'Offen', erledigt: 'Erledigt', teilweise: 'Teilweise', ausgelassen: 'Ausgelassen' };
+    let planViewId = null;           // null = automatisch, 'mein' oder Plan-ID
+    let xpTab = 'heute';             // 'heute' | 'woche' | 'gesamt'
+    let xpWeekMonday = null;         // angezeigte Woche (Montag), null = laufende
+    let xpDetailCtx = null;          // { planId, unitId, monday }
+    let xpServerReady = false;       // erst nach vollständigem Server-Load wird "stand" geschrieben
+    let xpStandTimer = null;
+
+    async function loadExtraPlans() {
+      const snap = await getDocs(userPlansCol());
+      const list = [];
+      snap.forEach(d => list.push({ ...d.data(), id: d.id }));
+      if (!list.length && snap.metadata?.fromCache && extraPlans.length) return;
+      list.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+      extraPlans = list; bumpDataVersion();
+      cachePut('extraPlans', extraPlans);
+    }
+
+    function xpById(id) { return extraPlans.find(p => p.id === id) || null; }
+    function xpActivePlan(ds) {
+      return extraPlans.find(p => p.aktiv !== false && p.start <= ds && ds <= p.ende) || null;
+    }
+    function xpMondayOf(ds) {
+      const d = planParseYmd(ds);
+      return planYmd(new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)));
+    }
+    function xpDayDiff(a, b) { return Math.round((planParseYmd(b) - planParseYmd(a)) / 86400000); }
+    // Split-Squat-Gewicht: letzter Wert mit ab <= Datum. Änderung wirkt so nur nach vorn.
+    function xpSplitKg(p, ds) {
+      const list = (p.splitSquatKg || []).filter(x => x && x.ab <= ds).sort((a, b) => a.ab.localeCompare(b.ab));
+      return (list.length ? list[list.length - 1] : (p.splitSquatKg || [])[0])?.kg || null;
+    }
+    function xpResolveUnit(p, u, ds) {
+      const tpl = u.typ === 'zirkel' && u.vorlage ? p.vorlagen?.[u.vorlage] : null;
+      const base = tpl ? {
+        ...tpl, id: u.id, typ: 'zirkel', notiz: '',
+        uebungen: (tpl.uebungen || []).map(x => x.gewichtAusPlan ? { ...x, gewichtKg: xpSplitKg(p, ds) } : x)
+      } : u;
+      return {
+        ...normalizePlanUnit(base), planId: p.id, art: u.art || (u.typ === 'zirkel' ? 'zirkel' : 'lauf'),
+        titel: u.titel || tpl?.titel || planTypLabel(u.typ), teile: u.teile || null, vorgabe: u.vorgabe || null,
+        vorlage: u.vorlage || null, ursprungsDatum: u.ursprungsDatum || null
+      };
+    }
+    function xpUnits(p, ds) {
+      return (p.wochen?.[xpMondayOf(ds)]?.[planDayKeyForDate(ds)] || []).map(u => xpResolveUnit(p, u, ds));
+    }
+    // Einheiten aus "Mein Plan" an einem Tag: im Zeitraum eines weiteren Plans ohne die ersetzten, Rest "optional".
+    function planMeinUnits(units, ds) {
+      const p = xpActivePlan(ds);
+      if (!p) return units || [];
+      const typen = p.ersetzt?.typen || [], tage = p.ersetzt?.zirkelTage || [];
+      return (units || [])
+        .filter(u => !typen.includes(u.typ) && !(u.typ === 'zirkel' && tage.includes(planDayKeyForDate(ds))))
+        .map(u => ({ ...u, optional: true }));
+    }
+    // Einheit eines Tages über alle Pläne (Zirkel-Start, Abhaken)
+    function planFindUnit(ds, unitId) {
+      const p = xpActivePlan(ds);
+      const own = p ? xpUnits(p, ds).find(u => u.id === unitId) : null;
+      return own || ((planForWeek(xpMondayOf(ds)) || {})[planDayKeyForDate(ds)] || []).find(u => u.id === unitId) || null;
+    }
+
+    // Zuordnung einer Woche. Jede Aktivität höchstens einer Einheit; aus den Daten berechnet, daher nach jedem
+    // Sync gleich. Reihenfolge: von Hand zugeordnet → abgehakt/aus dem Plan gestartet → gleicher Tag →
+    // höchstens 1 Tag Abstand (gleiche Woche). Bei mehreren Möglichkeiten gewinnt die ähnlichste Distanz.
+    function xpMatchWeek(p, monday) {
+      const dates = planWeekDatesFromMonday(monday).map(planYmd);
+      const today = berlinTodayStr();
+      const entries = getEffectiveTrainingEntries().filter(e => dates.includes(e.datum) && (e.typ === 'laufen' || e.typ === 'zirkel'));
+      const items = [];
+      dates.forEach(ds => xpUnits(p, ds).forEach(unit => items.push({ unit, ds, entry: null, planEntry: null, via: null, status: 'offen' })));
+      const manual = it => p.manuell?.[it.unit.id] || null;
+      const used = new Set();
+      const free = e => !used.has(String(e.id));
+      const take = (it, e, via) => { it.entry = e; it.via = via; used.add(String(e.id)); };
+      const auto = it => !it.entry && manual(it)?.entryId !== 'keine';
+      const kmOf = e => parseFloat(e.distanz) || 0;
+      const diff = (it, e) => Math.abs(kmOf(e) - (it.unit.distanzKm || 0));
+
+      items.forEach(it => {
+        const id = manual(it)?.entryId;
+        const e = id && id !== 'keine' ? entries.find(x => String(x.id) === id && x.typ === it.unit.typ && free(x)) : null;
+        if (e) take(it, e, 'manuell');
+      });
+      // Zirkel: aus dem Plan gestartet/abgehakt, sonst ein Zirkel desselben Tages, der nicht zu "Mein Plan" gehört.
+      // Garmin "Kraft" steckt bereits im Zirkel-Eintrag (getEffectiveTrainingEntries) und zählt hier nie mit.
+      items.filter(it => it.unit.typ === 'zirkel').forEach(it => {
+        if (!auto(it)) return;
+        const e = entries.find(x => x.typ === 'zirkel' && free(x) && x.planUnitId === it.unit.id);
+        if (e) take(it, e, 'plan');
+      });
+      const ownIds = new Set(items.map(it => it.unit.id));
+      items.filter(it => it.unit.typ === 'zirkel').forEach(it => {
+        if (!auto(it)) return;
+        const stored = (planForWeek(monday) || {})[planDayKeyForDate(it.ds)];
+        const mein = new Set(planMeinUnits(stored, it.ds).map(u => u.id));
+        const e = entries.find(x => x.typ === 'zirkel' && free(x) && x.datum === it.ds
+          && (!x.planUnitId || (!!stored && !ownIds.has(x.planUnitId) && !mein.has(x.planUnitId))));
+        if (e) take(it, e, 'log');
+      });
+      // Läufe: von Hand abgehakt; kommt der Garmin-Lauf dazu, zählt dieser (der Abhak-Eintrag nicht zusätzlich).
+      const runItems = items.filter(it => it.unit.typ === 'laufen');
+      runItems.forEach(it => {
+        const pe = entries.find(x => x.typ === 'laufen' && free(x) && x.source === 'plan' && x.planUnitId === it.unit.id);
+        if (!pe) return;
+        it.planEntry = pe; used.add(String(pe.id));
+        if (!auto(it)) return;
+        const g = entries.filter(x => x.typ === 'laufen' && x.source !== 'plan' && free(x) && x.datum === it.ds).sort((a, b) => diff(it, a) - diff(it, b))[0];
+        if (g) take(it, g, isAutoActivity(g) ? 'garmin' : 'log'); else take(it, pe, 'plan');
+      });
+      [0, 1].forEach(abstand => {
+        const pairs = [];
+        runItems.filter(auto).forEach(it => entries.forEach(e => {
+          if (e.typ === 'laufen' && e.source !== 'plan' && free(e) && Math.abs(xpDayDiff(it.ds, e.datum)) === abstand) pairs.push({ it, e, d: diff(it, e) });
+        }));
+        pairs.sort((a, b) => a.d - b.d || a.it.ds.localeCompare(b.it.ds) || String(a.e.id).localeCompare(String(b.e.id)));
+        pairs.forEach(({ it, e }) => { if (!it.entry && free(e)) take(it, e, isAutoActivity(e) ? 'garmin' : 'log'); });
+      });
+
+      items.forEach(it => {
+        const m = manual(it);
+        if (m?.status) it.status = m.status;
+        else if (it.entry) it.status = it.unit.typ === 'laufen' && it.unit.distanzKm > 0 && kmOf(it.entry) + 1e-6 < XP_DONE_SHARE * it.unit.distanzKm ? 'teilweise' : 'erledigt';
+        else if (xpDayDiff(it.ds, today) >= XP_SKIPPED_AFTER_DAYS) it.status = 'ausgelassen';
+      });
+      const extraRuns = entries.filter(e => e.typ === 'laufen' && free(e));
+      const matchedRuns = runItems.filter(it => it.entry && it.unit.art !== 'rennen').map(it => it.entry);
+      const sum = l => Math.round(l.reduce((s, x) => s + x, 0) * 100) / 100;
+      const rennen = runItems.find(it => it.unit.art === 'rennen') || null;
+      return {
+        items, extraRuns, used, rennen, runs: entries.filter(e => e.typ === 'laufen'),
+        sollKm: sum(runItems.filter(it => it.unit.art !== 'rennen').map(it => it.unit.distanzKm || 0)),
+        istKm: sum(matchedRuns.concat(extraRuns).map(kmOf)),
+        rennenIstKm: rennen?.entry ? kmOf(rennen.entry) : null
+      };
+    }
+    function xpItemFor(u, ds) {
+      const p = u.planId ? xpById(u.planId) : null;
+      return p ? xpMatchWeek(p, xpMondayOf(ds)).items.find(it => it.unit.id === u.id) || null : null;
+    }
+    // Ist die Einheit am Tag schon erfasst? "Mein Plan": gleiche planUnitId oder gleicher Typ am Tag (027b);
+    // weitere Pläne zusätzlich über die Zuordnung (z. B. Lauf bereits am Vortag gemacht).
+    function planUnitRecorded(u, ds, dayEntries) {
+      if (dayEntries.some(e => (e.planUnitId && e.planUnitId === u.id) || e.typ === u.typ)) return true;
+      const it = xpItemFor(u, ds);
+      return !!it && it.status !== 'offen';
+    }
+
+    // Status-Abzug für die Analyse-DB: nur Änderungen, nur nach vollständigem Server-Load, nur online.
+    function xpScheduleStand() {
+      if (!extraPlans.length || !xpServerReady) return;
+      clearTimeout(xpStandTimer);
+      xpStandTimer = setTimeout(() => { xpPersistStand().catch(e => console.warn('Plan-Status speichern fehlgeschlagen:', e)); }, 3000);
+    }
+    async function xpPersistStand() {
+      if (!userId || !xpServerReady || !navigator.onLine || !garminLastSyncAt) return;
+      const heute = berlinTodayStr();
+      for (const p of extraPlans) {
+        const changes = {};
+        Object.keys(p.wochen || {}).filter(m => m <= heute).forEach(m => xpMatchWeek(p, m).items.forEach(it => {
+          const cur = p.stand?.[it.unit.id];
+          if (it.status === 'offen' && !cur) return;
+          const next = { status: it.status, entryId: it.entry ? String(it.entry.id) : null, istKm: it.entry && it.unit.typ === 'laufen' ? parseFloat(it.entry.distanz) || 0 : null };
+          if (cur && cur.status === next.status && cur.entryId === next.entryId && cur.istKm === next.istKm) return;
+          changes[it.unit.id] = next;
+        }));
+        if (!Object.keys(changes).length) continue;
+        await setDoc(doc(userPlansCol(), p.id), { stand: changes }, { merge: true });
+        p.stand = { ...(p.stand || {}), ...changes };
+        cachePut('extraPlans', extraPlans);
+      }
+    }
+
+    // ── Texte ──
+    function xpPaceText(p, pace) {
+      if (pace === 'L') return 'locker';
+      if (pace === 'RT') return `@ ${p.renntempo} (Renntempo)`;
+      if (pace === 'MAX') return 'nach Gefühl';
+      return '@ ' + pace;
+    }
+    function xpTeileText(p, u) {
+      return (u.teile || []).map(t => (t.wdh > 1 ? `${t.wdh} × ` : '') + `${planFmtKm(t.km)} ${xpPaceText(p, t.pace)}`
+        + (t.wdh > 1 && t.trabKm > 0 ? `, dazwischen ${planFmtKm(t.trabKm)} Trab` : '')).join(' · ');
+    }
+    function xpVorgabeText(p, u) {
+      const v = u.vorgabe || {};
+      return [
+        v.paceVon ? `${v.paceVon}–${v.paceBis} min/km` : '',
+        v.pace ? `${v.pace === 'RT' ? 'Renntempo ' + p.renntempo : v.pace} min/km` : '',
+        v.gap ? 'Tempo nach bergbereinigter Pace (GAP)' : '',
+        v.pulsMax ? `Puls bis ${v.pulsCirca ? 'etwa ' : ''}${v.pulsMax}` : ''
+      ].filter(Boolean).join(' · ');
+    }
+    function xpUnitTitle(u) {
+      return u.typ === 'zirkel' ? 'Zirkel · ' + u.titel : u.titel + (u.distanzKm > 0 ? ' · ' + planFmtKm(u.distanzKm) : '');
+    }
+    function xpDateLabel(ds, opts) {
+      return planParseYmd(ds).toLocaleDateString('de-DE', opts || { weekday: 'short', day: '2-digit', month: '2-digit' });
+    }
+    function xpEntryPaceSek(e) {
+      const km = parseFloat(e?.distanz) || 0, sek = parseHours(e?.zeit || '') * 3600;
+      return km > 0 && sek > 0 ? sek / km : null;
+    }
+    function xpStatusText(it) {
+      const e = it.entry, teile = [XP_STATUS_LABEL[it.status]];
+      if (e) {
+        if (e.datum !== it.ds) teile.push('am ' + xpDateLabel(e.datum));
+        if (it.unit.typ === 'laufen') {
+          if (e.distanz > 0) teile.push(planFmtKm(parseFloat(e.distanz)));
+          if (xpEntryPaceSek(e)) teile.push(raPace(xpEntryPaceSek(e)) + ' /km');
+        } else if (e.runden > 0) teile.push(`${e.runden} Runde${e.runden === 1 ? '' : 'n'}`);
+        if (it.unit.typ === 'zirkel' && e.zeit) teile.push(e.zeit);
+      }
+      return teile.join(' · ');
+    }
+
+    // ── Darstellung ──
+    function xpCurrentViewId() {
+      const id = planViewId || xpActivePlan(berlinTodayStr())?.id || 'mein';
+      return id === 'mein' || xpById(id) ? id : 'mein';
+    }
+    function renderPlanSwitch() {
+      const el = document.getElementById('plan-switch');
+      if (!el) return;
+      const list = extraPlans.filter(p => p.aktiv !== false);
+      const show = list.length > 0 && !planEditMode;
+      el.style.display = show ? '' : 'none';
+      if (!show) { el.innerHTML = ''; return; }
+      const cur = xpCurrentViewId();
+      el.innerHTML = `<div class="fo-seg" role="tablist" aria-label="Plan wählen">${[{ id: 'mein', name: 'Mein Plan' }, ...list].map(p =>
+        `<button class="fo-seg__btn" type="button" role="tab" data-plan-view="${planEsc(p.id)}" aria-selected="${p.id === cur}" onclick="setPlanView(this.dataset.planView)" style="flex:1 1 auto;">${planEsc(p.name)}</button>`).join('')}</div>`;
+    }
+    window.setPlanView = function(id) { planViewId = id; renderTrainingPlan(true); };
+    window.setXpTab = function(tab) { xpTab = tab; if (tab === 'woche') xpWeekMonday = null; renderTrainingPlan(true); };
+    window.openXpWeek = function(planId, monday) { planViewId = planId; xpTab = 'woche'; xpWeekMonday = monday; renderTrainingPlan(true); };
+
+    function xpUnitRowHtml(p, it, suggestion) {
+      const { unit: u, ds, entry: e, status } = it;
+      const today = berlinTodayStr();
+      const isFuture = ds > today, isZirkel = u.typ === 'zirkel';
+      const left = status === 'erledigt' ? `<span class="fo-check is-on"><svg class="fo-i fo-i--sm" aria-hidden="true"><use href="#i-check"/></svg></span>`
+        : status === 'teilweise' ? `<span class="fo-check is-on" style="background:var(--fo-text-2);border-color:var(--fo-text-2);">~</span>`
+        : isFuture ? `<span style="width:26px;height:26px;display:inline-block;border-radius:8px;border:2px dashed var(--fo-line-strong);flex-shrink:0;"></span>`
+        : `<button class="fo-checkhit" type="button" onclick="openPlanComplete('${ds}','${planEsc(u.id)}')" aria-label="Abhaken"><span class="fo-check"></span></button>`;
+      const target = isZirkel ? [`${u.runden} Runde${u.runden === 1 ? '' : 'n'}`, `${u.dauerMin} min`, `~${fmt(planZirkelKcal(u))} kcal`].join(' · ') : xpTeileText(p, u);
+      const vorgabe = isZirkel ? '' : xpVorgabeText(p, u);
+      const canOpen = !!e || (!isZirkel && !isFuture);
+      const planEntry = it.planEntry || (e?.source === 'plan' ? e : null);
+      const sugg = suggestion && suggestion.originalUnitId === u.id ? suggestion : null;
+      let html = `<div class="fo-row xp-unit" data-unit-id="${planEsc(u.id)}" data-status="${status}" style="align-items:flex-start;padding-top:8px;padding-bottom:8px;border-top:1px solid var(--fo-line);">
+          ${left}
+          <div class="fo-row__main">
+            <div ${canOpen ? `class="xp-open" role="button" tabindex="0" style="cursor:pointer;" onclick="openPlanDetail('${planEsc(p.id)}','${planEsc(u.id)}','${ds}')"` : ''}>
+              <div class="fo-row__title" style="white-space:normal;">${sugg ? '<span class="fo-tag" style="margin-right:6px;">Original</span>' : ''}${typIcon(u.typ) ? typIcon(u.typ) + ' ' : ''}${planEsc(xpUnitTitle(u))}</div>
+              ${target ? `<div class="fo-row__sub fo-row__sub--wrap">${planEsc(target)}</div>` : ''}
+              ${vorgabe ? `<div class="fo-row__sub fo-row__sub--wrap">${planEsc(vorgabe)}</div>` : ''}
+              <div class="xp-status" style="font-size:12px;color:var(--fo-text-2);">${planEsc(xpStatusText(it))}${canOpen ? ' <span style="color:var(--fo-primary);">Soll/Ist ›</span>' : ''}</div>
+            </div>
+            ${planZirkelListHtml(u, ds)}
+            ${isZirkel && !e && !isFuture ? `<button class="fo-btn fo-btn--primary fo-btn--sm" type="button" onclick="openZirkelTimer('${ds}','${planEsc(u.id)}')" style="margin-top:6px;"><svg class="fo-i" aria-hidden="true"><use href="#i-play"/></svg>Start</button>` : ''}
+            ${planEntry ? `<button class="fo-btn fo-btn--ghost fo-btn--sm" type="button" onclick="undoPlanUnit('${planEsc(planEntry.id)}')" style="margin-top:4px;">Rückgängig</button>` : ''}
+          </div>
+        </div>`;
+      if (isGarminRunEntry(e)) html += runAnalysisHtml(e.garminActivityId);
+      if (sugg) html += planSuggestionRowHtml(ds, sugg, e ? { entry: e, via: it.via === 'manuell' ? 'log' : it.via, status: 'fulfilled', cmp: null } : null);
+      return html;
+    }
+
+    // Tagescheck-Vorschlag für heute (gleiche Bedingungen wie planDayCardHtml)
+    function xpSuggestionFor(ds, units) {
+      return ds === berlinTodayStr() && dailyCheckState?.date === ds && dailyCheckState.planSuggestion
+        && dailyCheckState.suggestionStatus !== 'verworfen' && !isPlanSuggestionAdopted(units, dailyCheckState.planSuggestion, ds)
+        ? { ...dailyCheckState.planSuggestion, status: dailyCheckState.suggestionStatus } : null;
+    }
+
+    // Alle Zeilen eines Tages: Einheiten des Plans, zusätzliche Läufe, optionale Einheiten aus "Mein Plan"
+    function xpDayRowsHtml(p, wm, ds, todayTitles) {
+      const items = wm.items.filter(it => it.ds === ds);
+      const extra = wm.extraRuns.filter(e => e.datum === ds);
+      const sugg = xpSuggestionFor(ds, items.map(it => it.unit));
+      const ownRows = items.map(it => xpUnitRowHtml(p, it, sugg)).join('') + extra.map(e => planExtraRowHtml(e, 'zusätzlich') + (isGarminRunEntry(e) ? runAnalysisHtml(e.garminActivityId) : '')).join('');
+      const mein = planMeinUnits((planForWeek(xpMondayOf(ds)) || {})[planDayKeyForDate(ds)], ds);
+      const dayEntries = getEffectiveTrainingEntries().filter(e => e.datum === ds && e.typ !== 'tageslog' && e.typ !== 'phonesteps' && e.typ !== 'laufen' && !wm.used.has(String(e.id)));
+      const meinSugg = xpSuggestionFor(ds, mein);
+      const m = planMatchDay(mein, dayEntries, meinSugg, ds);
+      const none = new Map();
+      const meinRows = m.result.map(r => planUnitRowHtml(r, ds, ds > berlinTodayStr(), meinSugg, m.suggestionMatch, none)).join('') + m.extra.map(e => planExtraRowHtml(e)).join('');
+      const head = t => `<div class="xp-plan-label" style="font-size:12px;font-weight:600;color:var(--fo-text-3);padding:10px 0 4px;">${planEsc(t)}</div>`;
+      return (todayTitles ? head(p.name) : '')
+        + (ownRows || (todayTitles || !meinRows ? `<div class="fo-row__sub" style="padding:8px 0;border-top:1px solid var(--fo-line);">Keine Einheit in diesem Plan</div>` : ''))
+        + (meinRows ? head('Mein Plan · optional') + meinRows : '');
+    }
+
+    function xpKmText(wm) {
+      return `Ist ${planFmtKm(wm.istKm)} · Soll ${planFmtKm(wm.sollKm)}` + (wm.rennen ? ` + Rennen${wm.rennenIstKm !== null ? ' (Ist ' + planFmtKm(wm.rennenIstKm) + ')' : ''}` : '');
+    }
+
+    function xpTodayHtml(p) {
+      const ds = berlinTodayStr();
+      if (ds < p.start || ds > p.ende) {
+        const n = xpDayDiff(ds, p.start);
+        const txt = ds < p.start ? `Start am ${xpDateLabel(p.start, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} (${n === 1 ? 'morgen' : 'in ' + n + ' Tagen'}). Bis dahin gilt „Mein Plan“.`
+          : 'Dieser Plan ist abgeschlossen. Es gilt wieder „Mein Plan“.';
+        return `<div class="fo-card" style="padding:16px;color:var(--fo-text-2);">${planEsc(txt)}</div>`;
+      }
+      const monday = xpMondayOf(ds), w = p.wochen?.[monday] || {}, wm = xpMatchWeek(p, monday);
+      return `<div class="fo-card" style="padding:12px 14px;">
+          <div style="font-weight:600;color:var(--fo-primary);">${planEsc(xpDateLabel(ds, { weekday: 'long', day: '2-digit', month: '2-digit' }))}</div>
+          <div class="fo-row__sub">Woche ${w.nr} · ${planEsc(w.phase || '')} · ${xpKmText(wm)}</div>
+          ${xpDayRowsHtml(p, wm, ds, true)}
+        </div>`;
+    }
+
+    function xpWeekKeys(p) { return Object.keys(p.wochen || {}).sort(); }
+    function xpShownMonday(p) {
+      const keys = xpWeekKeys(p), cur = xpWeekMonday || planCurrentMonday();
+      return keys.includes(cur) ? cur : (cur < keys[0] ? keys[0] : keys[keys.length - 1]);
+    }
+    window.shiftXpWeek = function(dir) {
+      const p = xpById(xpCurrentViewId());
+      if (!p) return;
+      const keys = xpWeekKeys(p), i = keys.indexOf(xpShownMonday(p)) + dir;
+      if (i >= 0 && i < keys.length) { xpWeekMonday = keys[i]; renderTrainingPlan(true); }
+    };
+    function xpWeekHtml(p) {
+      const monday = xpShownMonday(p), w = p.wochen[monday], keys = xpWeekKeys(p), wm = xpMatchWeek(p, monday);
+      const today = berlinTodayStr(), dates = planWeekDatesFromMonday(monday), i = keys.indexOf(monday);
+      if (planExpandedDaysWeek !== monday) {
+        planExpandedDays = monday === planCurrentMonday() ? new Set([today]) : new Set();
+        planExpandedDaysWeek = monday;
+      }
+      const nav = (dir, icon, label, off) => `<button class="fo-iconbtn" type="button" onclick="shiftXpWeek(${dir})" aria-label="${label}" ${off ? 'disabled style="opacity:.35;"' : ''}><svg class="fo-i" aria-hidden="true"><use href="#i-${icon}"/></svg></button>`;
+      const days = dates.map((d, n) => {
+        const ds = planYmd(d), open = planExpandedDays.has(ds), isToday = ds === today;
+        const lines = wm.items.filter(it => it.ds === ds).map(it => `${xpUnitTitle(it.unit)} – ${XP_STATUS_LABEL[it.status]}`)
+          .concat(wm.extraRuns.filter(e => e.datum === ds).map(e => `Lauf ${planFmtKm(parseFloat(e.distanz) || 0)} – zusätzlich`));
+        return `<div class="fo-card xp-day" data-date="${ds}" style="${isToday ? 'border-color:var(--fo-primary);' : ''}margin-bottom:8px;">
+            <button type="button" class="plan-day-header" data-plan-day="${ds}" aria-expanded="${open}" aria-controls="plan-day-${ds}" onclick="togglePlanDay(this)" style="padding:10px 14px;margin-bottom:0;">
+              <span style="min-width:0;"><span style="font-weight:600;${isToday ? 'color:var(--fo-primary);' : ''}">${PLAN_DAYS[n].label}${isToday ? ' · Heute' : ''}</span>
+                ${(lines.length ? lines : ['frei']).map(t => `<span style="display:block;font-size:12px;color:var(--fo-text-2);">${planEsc(t)}</span>`).join('')}</span>
+              <span style="display:flex;align-items:center;gap:8px;flex-shrink:0;"><span style="font-size:12px;color:var(--fo-text-3);">${planFmtShortDate(d)}</span>${foIcon('chevD', 'fo-toggle-chev' + (open ? ' is-open' : ''))}</span>
+            </button>
+            <div id="plan-day-${ds}" ${open ? '' : 'hidden'} style="padding:0 14px 12px;">${xpDayRowsHtml(p, wm, ds, false)}</div>
+          </div>`;
+      }).join('');
+      return `<div class="fo-datenav" style="margin-bottom:10px;">${nav(-1, 'chevL', 'Vorherige Woche', i <= 0)}
+          <div class="fo-datenav__label" style="flex-direction:column;gap:0;">
+            <span>Woche ${w.nr} · ${planEsc(w.phase || '')}</span>
+            <span style="font-size:12px;font-weight:400;color:var(--fo-text-3);">${planFmtShortDate(dates[0])}–${planFmtShortDate(dates[6])} · <span class="xp-week-km">${xpKmText(wm)}</span></span>
+          </div>${nav(1, 'chevR', 'Nächste Woche', i >= keys.length - 1)}</div>${days}`;
+    }
+
+    function xpOverviewHtml(p) {
+      const today = berlinTodayStr(), n = xpDayDiff(today, p.renntag), cur = planCurrentMonday();
+      let soll = 0, ist = 0;
+      const rows = xpWeekKeys(p).map(m => {
+        const w = p.wochen[m], wm = xpMatchWeek(p, m);
+        soll += wm.sollKm; ist += wm.istKm;
+        return `<button type="button" class="fo-row xp-week-row" data-week="${m}" ${m === cur ? 'aria-current="true"' : ''} onclick="openXpWeek('${planEsc(p.id)}','${m}')" style="min-height:44px;cursor:pointer;border-top:1px solid var(--fo-line);${m === cur ? 'background:var(--fo-primary-tint);' : ''}">
+            <span style="width:22px;font-weight:600;flex-shrink:0;">${w.nr}</span>
+            <span class="fo-row__main"><span class="fo-row__title" style="display:block;">${planEsc(w.phase || '')}</span><span class="fo-row__sub" style="display:block;">ab ${planFmtShortDate(planParseYmd(m))}</span></span>
+            <span style="font-size:12px;text-align:right;flex-shrink:0;color:var(--fo-text-2);">Soll ${planFmtKm(wm.sollKm)}${wm.rennen ? ' + Rennen' : ''}<br>Ist ${planFmtKm(wm.istKm)}</span>
+          </button>`;
+      }).join('');
+      const kg = xpSplitKg(p, today < p.start ? p.start : today);
+      return `<div class="fo-card" style="padding:12px 14px;margin-bottom:10px;">
+          <div class="xp-countdown" style="font-weight:600;font-size:16px;">${n > 1 ? `Noch ${n} Tage bis zum Rennen` : n === 1 ? 'Morgen ist das Rennen' : n === 0 ? 'Heute ist das Rennen' : 'Rennen vorbei'}</div>
+          <div class="fo-row__sub fo-row__sub--wrap">${planEsc(p.rennen || '')} · ${xpDateLabel(p.renntag, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} · Renntempo ${planEsc(p.renntempo)} min/km</div>
+          <div class="fo-row__sub xp-total-km">Soll ${planFmtKm(soll)} ohne Rennen · Ist ${planFmtKm(ist)}</div>
+        </div>
+        <div class="fo-card" style="overflow:hidden;margin-bottom:10px;">${rows}</div>
+        ${kg ? `<button class="fo-btn fo-btn--secondary fo-btn--block" type="button" onclick="openPlanWeight('${planEsc(p.id)}')"><svg class="fo-i" aria-hidden="true"><use href="#i-edit"/></svg>Split Squats: ${fmtGewichtKg(kg)}</button>` : ''}`;
+    }
+
+    function renderExtraPlan(container, p) {
+      const monday = xpTab === 'woche' ? xpShownMonday(p) : planCurrentMonday();
+      // "Mein Plan" der Woche für die optionalen Einheiten nachladen (rendert bei Änderung neu)
+      if (xpTab !== 'gesamt' && planLastRefreshAt && !planFetches.has(monday) && planNeedsFetch(monday) && navigator.onLine) loadPlanForWeek(monday);
+      container.innerHTML = `<div class="fo-seg" role="tablist" aria-label="${planEsc(p.name)}" style="margin-bottom:12px;">${[['heute', 'Heute'], ['woche', 'Woche'], ['gesamt', 'Gesamt']].map(([k, l]) =>
+        `<button class="fo-seg__btn" type="button" role="tab" data-xp-tab="${k}" aria-selected="${xpTab === k}" onclick="setXpTab('${k}')">${l}</button>`).join('')}</div>`
+        + (xpTab === 'gesamt' ? xpOverviewHtml(p) : xpTab === 'woche' ? xpWeekHtml(p) : xpTodayHtml(p));
+    }
+
+    // "Mein Plan": Einheiten weiterer Pläne am selben Tag als Zeile mit Plan-Namen
+    function xpHintRowsHtml(ds, wm, p) {
+      return wm.items.filter(it => it.ds === ds).map(it => `<div class="fo-row xp-hint" role="button" tabindex="0" onclick="openXpWeek('${planEsc(p.id)}','${xpMondayOf(ds)}')" style="cursor:pointer;padding-top:8px;padding-bottom:8px;border-top:1px solid var(--fo-line);">
+          <div class="fo-row__main"><div style="font-size:12px;color:var(--fo-text-3);">${planEsc(p.name)}</div>
+          <div class="fo-row__title" style="white-space:normal;">${planEsc(xpUnitTitle(it.unit))}</div>
+          <div class="fo-row__sub">${planEsc(xpStatusText(it))}</div></div></div>`).join('');
+    }
+
+    // ── Soll/Ist-Detail ──
+    window.openPlanDetail = function(planId, unitId, ds) {
+      document.getElementById('plan-detail-body').innerHTML = ''; // keine Auswahl vom letzten Öffnen übernehmen
+      xpDetailCtx = { planId, unitId, monday: xpMondayOf(ds) };
+      if (!renderPlanDetail()) { xpDetailCtx = null; return; }
+      pushModalState();
+      document.getElementById('plan-detail-modal').style.display = 'flex';
+    };
+    window.closePlanDetail = function() {
+      document.getElementById('plan-detail-modal').style.display = 'none';
+      xpDetailCtx = null;
+    };
+    async function xpLoadAnalysis(id) {
+      runAnalysisCache.set(id, { status: 'loading' });
+      try {
+        const snap = await getDoc(userRunAnalysisDoc(id));
+        runAnalysisCache.set(id, snap.exists() ? { status: 'ok', doc: snap.data() } : { status: 'missing' });
+      } catch (err) {
+        console.warn('runAnalysis load error:', err);
+        runAnalysisCache.set(id, { status: 'error' });
+      }
+      refreshRunAnalysisBlocks(id);
+      if (xpDetailCtx) renderPlanDetail();
+    }
+    function xpDetailTable(rows) {
+      return `<table class="xp-soll-ist" style="border-collapse:collapse;width:100%;font-size:14px;"><tr><th style="text-align:left;padding:6px 4px;"></th><th style="text-align:left;padding:6px 4px;color:var(--fo-text-3);">Soll</th><th style="text-align:left;padding:6px 4px;color:var(--fo-text-3);">Ist</th></tr>
+        ${rows.map(([l, s, i]) => `<tr style="border-top:1px solid var(--fo-line);"><td style="padding:6px 4px;color:var(--fo-text-2);">${l}</td><td style="padding:6px 4px;">${planEsc(s || '–')}</td><td style="padding:6px 4px;">${planEsc(i || '–')}</td></tr>`).join('')}</table>`;
+    }
+    function xpRunDetailHtml(p, it) {
+      const u = it.unit, e = it.entry, v = u.vorgabe || {};
+      const id = isGarminRunEntry(e) ? String(e.garminActivityId) : null;
+      const c = id ? runAnalysisCache.get(id) : null;
+      if (id && !c) xpLoadAnalysis(id); // setzt sofort 'loading'
+      const a = c?.status === 'ok' ? c.doc : null;
+      const wait = id && (!c || c.status === 'loading') ? 'lädt …' : id && c.status === 'missing' ? 'folgt nach Garmin-Abgleich' : '';
+      const tempo = [...new Set((u.teile || []).filter(t => t.pace !== 'L').map(t => xpPaceText(p, t.pace).replace(/^@ /, '')))].join(', ');
+      const pace = a?.paceSekKm || xpEntryPaceSek(e);
+      const pulsOk = a && a.hfVerwertbar && a.hfAvg && !activityNotesById.get(id)?.ohneBrustgurt;
+      const rows = [
+        ['Distanz', u.distanzKm > 0 ? planFmtKm(u.distanzKm) : '', e ? planFmtKm(parseFloat(e.distanz) || 0) : ''],
+        ['Pace', v.paceVon ? `${v.paceVon}–${v.paceBis}` : v.pace ? xpPaceText(p, v.pace).replace(/^@ /, '') : '', pace ? raPace(pace) + ' /km' : ''],
+        ['GAP', tempo ? `${tempo} (Tempoteil)` : '', !e ? '' : a?.gapSekKm ? raPace(a.gapSekKm) + ' /km' : wait],
+        ['Puls', v.pulsMax ? `bis ${v.pulsCirca ? 'etwa ' : ''}${v.pulsMax}` : '', !e ? '' : wait || (pulsOk ? `Ø ${fmt(a.hfAvg)} · max ${fmt(a.hfMax)}` : 'kein verwertbarer Puls')]
+      ];
+      let html = (u.teile ? `<div style="margin-bottom:8px;">${planEsc(xpTeileText(p, u))}</div>` : '') + xpDetailTable(rows);
+      const laps = u.teile && a ? (a.runden?.length ? a.runden : a.km || []) : [];
+      if (laps.length) {
+        const td = 'style="text-align:right;padding:3px 4px;"';
+        html += `<div style="margin-top:12px;font-weight:600;">${a.runden?.length ? 'Runden' : 'Kilometer'}</div><table class="xp-laps" style="border-collapse:collapse;width:100%;font-size:12px;"><tr style="color:var(--fo-text-3);"><th style="text-align:left;padding:3px 4px;">Nr.</th><th ${td}>km</th><th ${td}>Pace</th><th ${td}>GAP</th><th ${td}>Puls</th></tr>
+          ${laps.map((l, i) => `<tr><td style="padding:3px 4px;">${i + 1}</td><td ${td}>${fmt((l.distM || 0) / 1000, 2)}</td><td ${td}>${raPace(l.paceSekKm)}</td><td ${td}>${raPace(l.gapSekKm)}</td><td ${td}>${pulsOk && l.hf ? fmt(l.hf) : '–'}</td></tr>`).join('')}</table>`;
+      }
+      return html;
+    }
+    function xpZirkelDetailHtml(it) {
+      const u = it.unit, e = it.entry;
+      const list = x => (x || []).map(y => `${planUebungValueLabel(y)} ${planUebungLabel(y)}`);
+      const soll = list(u.uebungen), ist = list(e?.uebungen);
+      const rows = [['Runden', String(u.runden), e?.runden ? String(e.runden) : ''], ['Dauer', `${u.dauerMin} min`, e?.zeit || '']];
+      for (let i = 0; i < Math.max(soll.length, ist.length); i++) rows.push([`Übung ${i + 1}`, soll[i], ist[i]]);
+      return xpDetailTable(rows);
+    }
+    function renderPlanDetail() {
+      const p = xpDetailCtx && xpById(xpDetailCtx.planId);
+      const wm = p && xpMatchWeek(p, xpDetailCtx.monday);
+      const it = wm && wm.items.find(x => x.unit.id === xpDetailCtx.unitId);
+      if (!it) return false;
+      const m = p.manuell?.[it.unit.id] || {}, u = it.unit;
+      const prev = ['plan-detail-entry', 'plan-detail-status'].map(id => document.getElementById(id)?.dataset.unit === u.id ? document.getElementById(id).value : null);
+      document.getElementById('plan-detail-title').textContent = xpUnitTitle(u);
+      document.getElementById('plan-detail-sub').textContent = xpDateLabel(it.ds) + ' · ' + xpStatusText(it);
+      const opt = (val, label, sel) => `<option value="${planEsc(val)}" ${val === sel ? 'selected' : ''}>${planEsc(label)}</option>`;
+      const isRun = u.typ === 'laufen';
+      document.getElementById('plan-detail-body').innerHTML = (isRun ? xpRunDetailHtml(p, it) : xpZirkelDetailHtml(it)) + (isRun ? `
+        <div class="fo-field" style="margin-top:14px;"><label class="fo-label" for="plan-detail-entry">Zugeordneter Lauf</label>
+          <select id="plan-detail-entry" data-unit="${planEsc(u.id)}" class="fo-input" style="min-width:0;width:100%;">${opt('', 'Automatisch', prev[0] ?? (m.entryId || ''))}${wm.runs.filter(e => e.source !== 'plan').map(e => opt(String(e.id), `${xpDateLabel(e.datum)} · ${planFmtKm(parseFloat(e.distanz) || 0)}`, prev[0] ?? (m.entryId || ''))).join('')}${opt('keine', 'Kein Lauf', prev[0] ?? (m.entryId || ''))}</select></div>
+        <div class="fo-field"><label class="fo-label" for="plan-detail-status">Status</label>
+          <select id="plan-detail-status" data-unit="${planEsc(u.id)}" class="fo-input" style="min-width:0;width:100%;">${[['', 'Automatisch'], ['erledigt', 'Erledigt'], ['teilweise', 'Teilweise']].map(([a, b]) => opt(a, b, prev[1] ?? (m.status || ''))).join('')}</select></div>` : '');
+      document.getElementById('plan-detail-save').style.display = isRun ? '' : 'none';
+      return true;
+    }
+    async function xpSavePlanFields(p, fields) {
+      await setDoc(doc(userPlansCol(), p.id), { ...fields, updatedAt: new Date().toISOString() }, { merge: true });
+    }
+    window.savePlanDetail = async function() {
+      const ctx = xpDetailCtx, p = ctx && xpById(ctx.planId);
+      if (!p) return;
+      const entryId = document.getElementById('plan-detail-entry').value, status = document.getElementById('plan-detail-status').value;
+      const changes = { [ctx.unitId]: entryId || status ? { entryId: entryId || null, status: status || null } : null };
+      // Ein Lauf gehört zu höchstens einer Einheit: frühere Hand-Zuordnung desselben Laufs lösen
+      if (entryId && entryId !== 'keine') Object.entries(p.manuell || {}).forEach(([id, m]) => { if (id !== ctx.unitId && m?.entryId === entryId) changes[id] = m.status ? { entryId: null, status: m.status } : null; });
+      try {
+        await xpSavePlanFields(p, { manuell: changes });
+        p.manuell = { ...(p.manuell || {}), ...changes }; bumpDataVersion();
+        cachePut('extraPlans', extraPlans);
+        closePlanDetail();
+        renderTrainingPlan(true); renderFoodLog(); xpScheduleStand();
+        showToast('Zuordnung gespeichert', 'ok');
+      } catch (err) {
+        console.error('Plan-Zuordnung speichern fehlgeschlagen:', err);
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
+      }
+    };
+
+    // ── Split-Squat-Gewicht (eine Stelle, gilt ab heute bzw. Planstart; frühere Werte bleiben) ──
+    let xpWeightPlanId = null;
+    window.openPlanWeight = function(planId) {
+      const p = xpById(planId);
+      if (!p) return;
+      xpWeightPlanId = planId;
+      const today = berlinTodayStr();
+      document.getElementById('plan-weight-input').value = String(xpSplitKg(p, today < p.start ? p.start : today) || '').replace('.', ',');
+      pushModalState();
+      document.getElementById('plan-weight-modal').style.display = 'flex';
+    };
+    window.closePlanWeight = function() { document.getElementById('plan-weight-modal').style.display = 'none'; xpWeightPlanId = null; };
+    window.savePlanWeight = async function() {
+      const p = xpById(xpWeightPlanId);
+      const r = parseGewichtKg(document.getElementById('plan-weight-input').value);
+      if (!p) return;
+      if (!r.ok || !r.value) { showToast('Bitte ein Gewicht größer als 0 eingeben', 'bad'); return; }
+      const today = berlinTodayStr(), ab = today < p.start ? p.start : today;
+      const list = (p.splitSquatKg || []).filter(x => x.ab !== ab).concat({ ab, kg: r.value }).sort((a, b) => a.ab.localeCompare(b.ab));
+      try {
+        await xpSavePlanFields(p, { splitSquatKg: list });
+        p.splitSquatKg = list; bumpDataVersion();
+        cachePut('extraPlans', extraPlans);
+        closePlanWeight();
+        renderTrainingPlan(true); renderFoodLog();
+        showToast('Gewicht gespeichert', 'ok');
+      } catch (err) {
+        console.error('Gewicht speichern fehlgeschlagen:', err);
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
+      }
+    };
 
     // 066c (K3): renderPlanWeek in benannte Teilschritte zerlegt (reines Refactoring, Ausgabe-HTML identisch).
     const planFmtShortDate = d => d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
@@ -11627,7 +12223,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       const isZirkel = u.typ === 'zirkel';
       const isReplaced = matchStatus === 'replaced';
       const hasSuggestion = !!(todaySuggestion && todaySuggestion.originalUnitId === u.id);
-      const originalTag = hasSuggestion ? `<span class="fo-tag" style="margin-right:6px;">Original</span>` : '';
+      const originalTag = (u.optional ? `<span class="fo-tag fo-tag--neutral" style="margin-right:6px;">optional</span>` : '') + (hasSuggestion ? `<span class="fo-tag" style="margin-right:6px;">Original</span>` : '');
       const title = originalTag + (isZirkel
         ? `<span class="fo-tag">${typIcon('zirkel')} ${TYP_LABELS.zirkel}</span>`
         : (typIcon(u.typ) ? typIcon(u.typ) + ' ' : '') + planEsc(planTypLabel(u.typ, u.typLabel)) + (u.variant ? ' · ' + planEsc(u.variant) : ''));
@@ -11658,14 +12254,14 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     }
 
     // Zusätzlich erfasste Einheit des Tages (nicht im Plan)
-    function planExtraRowHtml(e) {
+    function planExtraRowHtml(e, tag) {
       const title = (typIcon(e.typ) ? typIcon(e.typ) + ' ' : '') + planEsc(planTypLabel(e.typ)) + (e.variantLabel || e.variant ? ' · ' + planEsc(e.variantLabel || e.variant) : '');
       const meta = [e.distanz > 0 ? String(e.distanz).replace('.', ',') + ' km' : '', e.zeit || '', entryStepsLabel(e.schritte), isHoldEntry(e) ? fmtHoldSets(e.holdSec) : '', isAutoActivity(e) ? 'Garmin' : e.source === 'plan' ? 'Plan' : ''].filter(Boolean).join(' · ');
       const kcal = activityKcalForGoal(e); // Kalorienzahl nur, wenn der Eintrag ins Tagesziel zählt
       return `<div class="fo-row" style="align-items:flex-start;padding-top:8px;padding-bottom:8px;border-top:1px solid var(--fo-line);opacity:.6;">
             <span style="width:26px;text-align:center;flex-shrink:0;font-size:12px;color:var(--fo-text-3);">+</span>
             <div class="fo-row__main">
-              <div class="fo-row__title" style="font-weight:400;">${title}</div>
+              <div class="fo-row__title" style="font-weight:400;">${title}${tag ? ` <span class="fo-tag fo-tag--neutral">${planEsc(tag)}</span>` : ''}</div>
               <div class="fo-row__sub">${meta}${kcal > 0 ? ` · ${fmt(kcal)} kcal` : ''}</div>
             </div>
           </div>`;
@@ -11677,8 +12273,10 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       const ds = planYmd(d);
       const isToday = ds === todayStr;
       const isFuture = ds > todayStr;
-      const units = weekPlan[key] || [];
-      const dayEntries = effectiveEntries.filter(e => e.datum === ds && e.typ !== 'tageslog' && e.typ !== 'phonesteps');
+      const xp = xpActivePlan(ds); // 073: ersetzte Einheiten ausblenden, dort zugeordnete Aktivitäten nicht erneut zeigen
+      const xpWeek = xp ? xpMatchWeek(xp, xpMondayOf(ds)) : null;
+      const units = planMeinUnits(weekPlan[key], ds);
+      const dayEntries = effectiveEntries.filter(e => e.datum === ds && e.typ !== 'tageslog' && e.typ !== 'phonesteps' && !xpWeek?.used.has(String(e.id)));
       // Tagescheck-Planvorschlag (Teil B) gilt NUR für heute und nur solange nicht verworfen.
       // status mitgegeben, damit planMatchDay einen akzeptierten Ruhetag-Vorschlag erkennt (Task 1).
       const todaySuggestion = (isToday && dailyCheckState?.date === ds && dailyCheckState.planSuggestion
@@ -11692,7 +12290,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       // 063a: Lauf-Auswertung unter der erledigten Lauf-Einheit - zum Garmin-Lauf, der sie erfüllt
       const planRuns = planUnitRunEntries(result, dayEntries, suggestionMatch);
 
-      let rows = '';
+      let rows = xp ? xpHintRowsHtml(ds, xpWeek, xp) : '';
       result.forEach(item => { rows += planUnitRowHtml(item, ds, isFuture, todaySuggestion, suggestionMatch, planRuns); });
       extra.forEach(e => { rows += planExtraRowHtml(e); });
 
@@ -12997,7 +13595,7 @@ Regeln:
       const dayIdx = (dayDate.getDay() + 6) % 7;
       const monday = planYmd(new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate() - dayIdx));
       if (planNeedsFetch(monday)) await planEnsureFresh(monday);
-      const unit = ((planForWeek(monday) || {})[PLAN_DAYS[dayIdx].key] || []).find(u => u.id === unitId);
+      const unit = planFindUnit(ds, unitId);
       if (!unit) { renderTrainingPlan(); return; }
       planCompleteCtx = { ds, unit };
       const d = new Date(ds + 'T12:00:00');
@@ -13176,7 +13774,7 @@ Regeln:
       const monday = planYmd(new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate() - dayIdx));
       if (planNeedsFetch(monday)) await planEnsureFresh(monday);
       if (zirkelTimerState) return; // Doppeltipp während des Abrufs
-      const unit = ((planForWeek(monday) || {})[PLAN_DAYS[dayIdx].key] || []).find(u => u.id === unitId);
+      const unit = planFindUnit(ds, unitId);
       if (!unit) { renderTrainingPlan(); return; }
       startZirkelTimerModal(unit, ds, unitId);
     };
@@ -13187,8 +13785,13 @@ Regeln:
     window.openZirkelPicker = async function() {
       if (planNeedsFetch(planCurrentMonday())) await planEnsureFresh(planCurrentMonday());
       const options = [];
-      PLAN_DAYS.forEach(({ key, label }) => {
-        (trainingPlan[key] || []).forEach(u => {
+      const pickDates = planWeekDates(0).map(planYmd);
+      PLAN_DAYS.forEach(({ key, label }, i) => {
+        const p = xpActivePlan(pickDates[i]); // 073: Zirkel des weiteren Plans statt der ersetzten
+        if (p) xpUnits(p, pickDates[i]).forEach(u => {
+          if (u.typ === 'zirkel') options.push({ type: 'plan', unit: u, label: `${label}: ${u.titel} (${p.name})` });
+        });
+        planMeinUnits(trainingPlan[key], pickDates[i]).forEach(u => {
           if (u.typ === 'zirkel') options.push({ type: 'plan', unit: u, label: `${label}: ${planZirkelAdhocLabel(u)}` });
         });
       });

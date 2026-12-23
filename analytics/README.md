@@ -249,3 +249,8 @@ alte Dokumente ohne Feld gueltig). Angehaengt: `views.exercise_sets.gewicht_kg` 
 `gewicht_kg_soll` (Planwert aus `uebungen[]`, gleicher Slot wie `haltezeit_soll_sek`). Ohne Feld NULL. Uebrige Spalten
 unveraendert (EXCEPT-Vergleich vorher/nachher). Rohdaten-Export unveraendert (ganzes Dokument in `raw.entries.data`).
 Regeln im Kopf von `migrations/031_uebung_gewicht_kg.sql`.
+
+**036 (Aufgabe 073a, 23.12.2026)**: `raw.plans` (Firestore `plans`, ALWAYS_FULL) und `raw.knee_checks` (Firestore `kneeChecks`,
+Fenster ueber `date`); neu `views.trainingsplan` (eine Zeile je geplanter Einheit, Status/entry_id/km_ist = Abzug `stand` der App,
+`vorgaben` als Text wie in der App) und `views.knie_check` (Antwort je Morgen). Regeln im Kopf von
+`migrations/036_trainingsplan_knie_check.sql`.

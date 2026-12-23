@@ -77,11 +77,13 @@ COLLECTIONS = [
     ("gearAssignments", "gear_assignments", True), # 028b, Fenster ueber 'at'
     ("activityNotes", "activity_notes", False),    # 042, s. ALWAYS_FULL
     ("routeNames", "route_names", False),          # 072, s. ALWAYS_FULL
+    ("plans", "plans", False),                     # 073a, s. ALWAYS_FULL
+    ("kneeChecks", "knee_checks", True),           # 073a, Fenster ueber 'date'
 ]
 
 # Sehr kleine Collections ohne Datumsfeld, die trotzdem zeitnah im Connector stehen sollen: werden
 # auch in jedem window-Lauf komplett (mode=full) geholt (028b: Laufschuhe, wenige Dokumente).
-ALWAYS_FULL = {"gear", "activityNotes", "routeNames"}  # 042: activityNotes (Notiz/Sensor-Vermerk je Aktivitaet, wenige Dokumente); 072: routeNames (Streckennamen)
+ALWAYS_FULL = {"gear", "activityNotes", "routeNames", "plans"}  # 042: activityNotes (Notiz/Sensor-Vermerk je Aktivitaet, wenige Dokumente); 072: routeNames (Streckennamen); 073a: plans (ein Dokument je Plan)
 
 log = logging.getLogger("analytics_sync")
 

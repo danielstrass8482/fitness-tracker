@@ -201,3 +201,6 @@ zusätzliche Nutzen einer zweiten, entfernten Ausführung ist bei einer Ein-Pers
 - `run-072-streckenname.js` (Aufgabe 072): Lauf-Auswertung zeigt "Strecke: <Name oder #id> ✎" (`streckeId`, sonst
   `vergleich.streckeId`; Laufband ohne Zeile), App-Dialog `route-name-modal` (Zurück schließt), Speichern =
   1 geblockter Write `users/{uid}/routeNames/{id}` `{name, updatedAt}`, Name sofort in allen Läufen der Strecke, escHtml, 360 px.
+- `run-073a-plan-anpassen.js` (Aufgabe 073a): Einheit verschieben/auslassen/zurücknehmen, Teile/Distanz/Pace ändern, Wochen tauschen
+  (Erledigtes bleibt, zurückgetauscht = Ausgangsplan), Renntempo -> alle "RT", Knie-Check (Frage, Hinweis, Notiz, Nachtrag) und
+  Rückblick am 17.01.; Writes geblockt und mit Payload geprüft, 360 px. `SNAP_DIR=<Ordner>` legt Bildschirmfotos ab.

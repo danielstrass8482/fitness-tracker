@@ -1311,3 +1311,22 @@ CREATE TABLE IF NOT EXISTS raw.route_names (
   deleted_at timestamptz
 );
 GRANT SELECT, INSERT, UPDATE ON raw.route_names TO fuelofit_sync;
+
+-- ===== Trainingsplan + Knie-Check (073a, Migration 036_trainingsplan_knie_check.sql) =====
+-- raw.plans/raw.knee_checks stehen hier, damit sync.py bei einem Neuaufbau laeuft; views.trainingsplan und
+-- views.knie_check stehen NUR in Migration 036 (brauchen keine andere Migration).
+CREATE TABLE IF NOT EXISTS raw.plans (
+  id text PRIMARY KEY,            -- planId
+  day date,                       -- immer NULL (mode=full)
+  data jsonb NOT NULL,
+  synced_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS raw.knee_checks (
+  id text PRIMARY KEY,            -- yyyy-mm-dd
+  day date,
+  data jsonb NOT NULL,
+  synced_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz
+);
+GRANT SELECT, INSERT, UPDATE ON raw.plans, raw.knee_checks TO fuelofit_sync;

@@ -1896,6 +1896,79 @@
       </div>
     </div>
   </div>
+  <!-- 073a: Einheit anpassen, Wochen tauschen, Renntempo, Notiz zum Knie-Check -->
+  <div id="plan-adjust-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--fo-scrim);z-index:9999;align-items:flex-end;" onclick="if(event.target===this)closePlanAdjust()">
+    <div class="fo-sheet" style="width:100%;max-width:500px;margin:0 auto;max-height:92vh;">
+      <div class="fo-sheet__head">
+        <h3 id="plan-adjust-title" class="fo-sheet__title"></h3>
+      </div>
+      <div class="fo-sheet__body" style="flex:1;min-height:0;">
+        <div id="plan-adjust-sub" class="fo-help" style="font-size:var(--fo-fs-small);"></div>
+        <div id="plan-adjust-body" style="display:flex;flex-direction:column;gap:var(--fo-s3);"></div>
+      </div>
+      <div class="fo-sheet__foot" style="padding-bottom:max(80px, env(safe-area-inset-bottom, 80px));">
+        <button class="fo-btn fo-btn--secondary" type="button" onclick="closePlanAdjust()">Abbrechen</button>
+        <button id="plan-adjust-save" class="fo-btn fo-btn--primary" type="button" onclick="savePlanAdjust()" style="flex:2;">Speichern</button>
+      </div>
+    </div>
+  </div>
+  <div id="plan-swap-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--fo-scrim);z-index:9999;align-items:flex-end;" onclick="if(event.target===this)closePlanSwap()">
+    <div class="fo-sheet" style="width:100%;max-width:500px;margin:0 auto;max-height:92vh;">
+      <div class="fo-sheet__head">
+        <h3 class="fo-sheet__title">Wochen tauschen</h3>
+      </div>
+      <div class="fo-sheet__body" style="flex:1;min-height:0;">
+        <div class="fo-grid2">
+          <div class="fo-field"><label class="fo-label" for="plan-swap-a">Woche</label>
+            <div class="fo-select"><select id="plan-swap-a" onchange="renderPlanSwap()"></select><svg class="fo-i" aria-hidden="true"><use href="#i-chevD"/></svg></div></div>
+          <div class="fo-field"><label class="fo-label" for="plan-swap-b">mit Woche</label>
+            <div class="fo-select"><select id="plan-swap-b" onchange="renderPlanSwap()"></select><svg class="fo-i" aria-hidden="true"><use href="#i-chevD"/></svg></div></div>
+        </div>
+        <div class="fo-help" style="font-size:var(--fo-fs-small);">Getauscht werden nur die Läufe. Zirkel, erledigte Einheiten und vergangene Tage bleiben unverändert.</div>
+        <div id="plan-swap-preview"></div>
+      </div>
+      <div class="fo-sheet__foot" style="padding-bottom:max(80px, env(safe-area-inset-bottom, 80px));">
+        <button class="fo-btn fo-btn--secondary" type="button" onclick="closePlanSwap()">Abbrechen</button>
+        <button id="plan-swap-save" class="fo-btn fo-btn--primary" type="button" onclick="savePlanSwap()" style="flex:2;">Tauschen</button>
+      </div>
+    </div>
+  </div>
+  <div id="plan-pace-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--fo-scrim);z-index:9999;align-items:flex-end;" onclick="if(event.target===this)closePlanPace()">
+    <div class="fo-sheet" style="width:100%;max-width:500px;margin:0 auto;">
+      <div class="fo-sheet__head">
+        <h3 class="fo-sheet__title">Renntempo</h3>
+      </div>
+      <div class="fo-sheet__body">
+        <div class="fo-field">
+          <label class="fo-label" for="plan-pace-input">Renntempo (min/km)</label>
+          <input id="plan-pace-input" class="fo-input" type="text" autocomplete="off" maxlength="5" placeholder="4:30" style="min-width:0;width:100%;">
+        </div>
+        <div id="plan-pace-help" class="fo-help" style="font-size:var(--fo-fs-small);"></div>
+      </div>
+      <div class="fo-sheet__foot" style="padding-bottom:max(80px, env(safe-area-inset-bottom, 80px));">
+        <button class="fo-btn fo-btn--secondary" type="button" onclick="closePlanPace()">Abbrechen</button>
+        <button class="fo-btn fo-btn--primary" type="button" onclick="savePlanPace()" style="flex:2;">Speichern</button>
+      </div>
+    </div>
+  </div>
+  <div id="knee-note-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--fo-scrim);z-index:9999;align-items:flex-end;" onclick="if(event.target===this)closeKneeNote()">
+    <div class="fo-sheet" style="width:100%;max-width:500px;margin:0 auto;">
+      <div class="fo-sheet__head">
+        <h3 class="fo-sheet__title">Notiz zum Knie</h3>
+      </div>
+      <div class="fo-sheet__body">
+        <div id="knee-note-sub" class="fo-help" style="font-size:var(--fo-fs-small);"></div>
+        <div class="fo-field">
+          <label class="fo-label" for="knee-note-text">Notiz (optional)</label>
+          <input id="knee-note-text" class="fo-input" type="text" maxlength="300" autocomplete="off" style="min-width:0;width:100%;">
+        </div>
+      </div>
+      <div class="fo-sheet__foot" style="padding-bottom:max(80px, env(safe-area-inset-bottom, 80px));">
+        <button class="fo-btn fo-btn--secondary" type="button" onclick="closeKneeNote()">Abbrechen</button>
+        <button class="fo-btn fo-btn--primary" type="button" onclick="saveKneeNote()" style="flex:2;">Speichern</button>
+      </div>
+    </div>
+  </div>
   <div id="route-name-modal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:var(--fo-scrim);z-index:9999;align-items:flex-end;" onclick="if(event.target===this)closeRouteName()">
     <div class="fo-sheet" style="width:100%;max-width:500px;margin:0 auto;">
       <div class="fo-sheet__head">
@@ -2223,7 +2296,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-23 15:14';
+    const APP_BUILD = '2026-12-23 15:42';
     console.info('Fuelofit Build:', APP_BUILD);
     const buildMarkerText = 'Build: ' + APP_BUILD + (fsCacheOff ? ' · Cache aus' : '');
     document.addEventListener('DOMContentLoaded', () => {
@@ -2246,6 +2319,7 @@
     let trainingPlan = {};        // aktueller Plan { mo: [unit], di: [...], ... } – users/{uid}/trainingplans/{Montag}
     let trainingPlanFrom = null;  // Montag (yyyy-mm-dd), ab dem die aktuelle Version gilt
     let planWeekPlans = {};       // vergangene Wochen: { [Montag der Woche]: { plan, from } }
+    let kneeChecks = new Map();   // 073a: Datum -> { date, antwort, notiz, updatedAt } (users/{uid}/kneeChecks)
     let extraPlans = [];          // 073: weitere benannte Pläne (users/{uid}/plans), z. B. Halbmarathon-Vorbereitung
     let trainingPlanMonday = null; // 069: Montag der Woche, für die trainingPlan aufgelöst wurde
     let planRolledFor = null;      // 069: letzter beim Wochenwechsel behandelter Montag
@@ -2342,6 +2416,7 @@
     const userRecipeCol = () => collection(db, 'users', userId, 'recipes');
     const userLogCol = () => collection(db, 'users', userId, 'logEntries');
     const userTrainingCol = () => collection(db, 'users', userId, 'entries');
+    const userKneeChecksCol = () => collection(db, 'users', userId, 'kneeChecks'); // 073a: Knie-Check, Doc-ID = yyyy-mm-dd {date, antwort, notiz, updatedAt}
     const userPlansCol = () => collection(db, 'users', userId, 'plans'); // 073: weitere benannte Pläne, ein Dokument je Plan
     const userPlanCol = () => collection(db, 'users', userId, 'trainingplans'); // Plan-Versionen, Doc-ID = Montag ab dem gültig
     const userIntervalTemplateCol = () => collection(db, 'users', userId, 'intervalTemplates'); // Intervall-Zirkel-Vorlagen, Doc-ID = Vorlagen-ID
@@ -2924,6 +2999,8 @@
         const [cachedPlanFrom, cachedPlanWeeks] = await Promise.all([cacheGet('trainingplan_from'), cacheGet('trainingplan_weeks')]);
         const cachedPlanMonday = await cacheGet('trainingplan_monday');
         const cachedExtraPlans = await cacheGet('extraPlans');
+        const cachedKneeChecks = await cacheGet('kneeChecks');
+        if (Array.isArray(cachedKneeChecks)) kneeChecks = new Map(cachedKneeChecks.map(k => [k.date, k]));
         const [cachedCustomTypes, cachedIntervalTemplates, cachedExerciseSettings, cachedSubjectiveStatusHistory] = await Promise.all([cacheGet('customTrainingTypes'), cacheGet('intervalTemplates'), cacheGet('exerciseSettings'), cacheGet('subjectiveStatusHistory')]);
         // Tagescheck für heute synchron mitladen, damit die Karte im SELBEN ersten Render wie der Rest
         // der Übersicht erscheint (renderAll → renderDailyCheckCard), nicht erst nach initDailyCheck
@@ -3191,6 +3268,7 @@
           loadCurrentTrainingPlan(),
           // 073: weitere Pläne; bei Fehler bleibt der Cache-Stand
           loadExtraPlans().catch(e => console.warn('Weitere Pläne nicht ladbar:', e)),
+          loadKneeChecks().catch(e => console.warn('Knie-Check nicht ladbar:', e)), // 073a
         ]);
 
         foodDB = [];
@@ -6813,7 +6891,11 @@
       'activity-note-modal',
       'route-name-modal',
       'plan-detail-modal',
-      'plan-weight-modal'
+      'plan-weight-modal',
+      'plan-adjust-modal',
+      'plan-swap-modal',
+      'plan-pace-modal',
+      'knee-note-modal'
     ];
 
     // Wenn ein Modal geöffnet wird, pushState damit Back-Button es schließen kann
@@ -8929,7 +9011,7 @@
       const weekPlan = planForWeek(monday) || {};
       // 073: im Zeitraum eines weiteren Plans dessen Einheiten + die nicht ersetzten aus "Mein Plan"
       const p = xpActivePlan(dateStr);
-      return (p ? xpUnits(p, dateStr) : []).concat(planMeinUnits(weekPlan[PLAN_DAYS[dayIdx].key], dateStr));
+      return (p ? xpUnits(p, dateStr).filter(u => p.manuell?.[u.id]?.status !== 'ausgelassen') : []).concat(planMeinUnits(weekPlan[PLAN_DAYS[dayIdx].key], dateStr));
     }
     function dailyCheckPlanUnitSummary(u) {
       const p = u.planId ? xpById(u.planId) : null; // 073
@@ -11601,7 +11683,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     //   wochen:{ [Montag]: { nr, phase, mo..so:[unit] } }, stand:{ [unitId]: {status, entryId, istKm} },
     //   manuell:{ [unitId]: {entryId, status} | null } }
     // unit = Plan-Einheit wie in trainingplans (id, typ, distanzKm …) plus art (lauf|zirkel|rennen), titel,
-    // teile[], vorgabe{}, vorlage (Zirkel: Schlüssel in vorlagen), ursprungsDatum. Datum = Montag + Wochentag.
+    // teile[], vorgabe{}, vorlage (Zirkel: Schlüssel in vorlagen), ursprungsDatum (073a, nur verschoben). Datum = Montag + Wochentag.
     // Abhaken, Zirkel-Start, Makro-Prognose und Tagescheck laufen über dieselben Funktionen wie "Mein Plan".
     // Im Zeitraum eines aktiven Plans blendet "Mein Plan" die ersetzten Einheiten nur aus (Daten unverändert).
     // "stand" ist nur ein Abzug des hier berechneten Status für die Analyse-DB; angezeigt wird immer xpMatchWeek.
@@ -11683,7 +11765,10 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       const used = new Set();
       const free = e => !used.has(String(e.id));
       const take = (it, e, via) => { it.entry = e; it.via = via; used.add(String(e.id)); };
-      const auto = it => !it.entry && manual(it)?.entryId !== 'keine';
+      // 073a: von Hand ausgelassen = keine automatische Zuordnung; bewusst gestartet/abgehakt (planUnitId) zählt trotzdem
+      const skipped = it => manual(it)?.status === 'ausgelassen';
+      const byPlan = it => !it.entry && manual(it)?.entryId !== 'keine';
+      const auto = it => byPlan(it) && !skipped(it);
       const kmOf = e => parseFloat(e.distanz) || 0;
       const diff = (it, e) => Math.abs(kmOf(e) - (it.unit.distanzKm || 0));
 
@@ -11695,7 +11780,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       // Zirkel: aus dem Plan gestartet/abgehakt, sonst ein Zirkel desselben Tages, der nicht zu "Mein Plan" gehört.
       // Garmin "Kraft" steckt bereits im Zirkel-Eintrag (getEffectiveTrainingEntries) und zählt hier nie mit.
       items.filter(it => it.unit.typ === 'zirkel').forEach(it => {
-        if (!auto(it)) return;
+        if (!byPlan(it)) return;
         const e = entries.find(x => x.typ === 'zirkel' && free(x) && x.planUnitId === it.unit.id);
         if (e) take(it, e, 'plan');
       });
@@ -11714,7 +11799,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         const pe = entries.find(x => x.typ === 'laufen' && free(x) && x.source === 'plan' && x.planUnitId === it.unit.id);
         if (!pe) return;
         it.planEntry = pe; used.add(String(pe.id));
-        if (!auto(it)) return;
+        if (!byPlan(it)) return;
         const g = entries.filter(x => x.typ === 'laufen' && x.source !== 'plan' && free(x) && x.datum === it.ds).sort((a, b) => diff(it, a) - diff(it, b))[0];
         if (g) take(it, g, isAutoActivity(g) ? 'garmin' : 'log'); else take(it, pe, 'plan');
       });
@@ -11729,7 +11814,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
 
       items.forEach(it => {
         const m = manual(it);
-        if (m?.status) it.status = m.status;
+        if (m?.status && !(skipped(it) && it.entry)) it.status = m.status;
         else if (it.entry) it.status = it.unit.typ === 'laufen' && it.unit.distanzKm > 0 && kmOf(it.entry) + 1e-6 < XP_DONE_SHARE * it.unit.distanzKm ? 'teilweise' : 'erledigt';
         else if (xpDayDiff(it.ds, today) >= XP_SKIPPED_AFTER_DAYS) it.status = 'ausgelassen';
       });
@@ -11767,7 +11852,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
       const heute = berlinTodayStr();
       for (const p of extraPlans) {
         const changes = {};
-        Object.keys(p.wochen || {}).filter(m => m <= heute).forEach(m => xpMatchWeek(p, m).items.forEach(it => {
+        Object.keys(p.wochen || {}).filter(m => m <= heute || PLAN_DAYS.some(d => (p.wochen[m][d.key] || []).some(u => p.stand?.[u.id] || p.manuell?.[u.id]))).forEach(m => xpMatchWeek(p, m).items.forEach(it => {
           const cur = p.stand?.[it.unit.id];
           if (it.status === 'offen' && !cur) return;
           const next = { status: it.status, entryId: it.entry ? String(it.entry.id) : null, istKm: it.entry && it.unit.typ === 'laufen' ? parseFloat(it.entry.distanz) || 0 : null };
@@ -11821,6 +11906,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         } else if (e.runden > 0) teile.push(`${e.runden} Runde${e.runden === 1 ? '' : 'n'}`);
         if (it.unit.typ === 'zirkel' && e.zeit) teile.push(e.zeit);
       }
+      if (it.unit.ursprungsDatum) teile.push('verschoben von ' + xpDateLabel(it.unit.ursprungsDatum));
       return teile.join(' · ');
     }
 
@@ -11867,7 +11953,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
               <div class="xp-status" style="font-size:12px;color:var(--fo-text-2);">${planEsc(xpStatusText(it))}${canOpen ? ' <span style="color:var(--fo-primary);">Soll/Ist ›</span>' : ''}</div>
             </div>
             ${planZirkelListHtml(u, ds)}
-            ${isZirkel && !e && !isFuture ? `<button class="fo-btn fo-btn--primary fo-btn--sm" type="button" onclick="openZirkelTimer('${ds}','${planEsc(u.id)}')" style="margin-top:6px;"><svg class="fo-i" aria-hidden="true"><use href="#i-play"/></svg>Start</button>` : ''}
+            ${isZirkel && !e && !isFuture && p.manuell?.[u.id]?.status !== 'ausgelassen' ? `<button class="fo-btn fo-btn--primary fo-btn--sm" type="button" onclick="openZirkelTimer('${ds}','${planEsc(u.id)}')" style="margin-top:6px;"><svg class="fo-i" aria-hidden="true"><use href="#i-play"/></svg>Start</button>` : ''}
+            ${xpAdjustable(it) ? `<button class="fo-btn fo-btn--ghost fo-btn--sm xp-adjust" type="button" onclick="openPlanAdjust('${planEsc(p.id)}','${planEsc(u.id)}')" style="margin-top:4px;">Anpassen</button>` : ''}
             ${planEntry ? `<button class="fo-btn fo-btn--ghost fo-btn--sm" type="button" onclick="undoPlanUnit('${planEsc(planEntry.id)}')" style="margin-top:4px;">Rückgängig</button>` : ''}
           </div>
         </div>`;
@@ -11911,10 +11998,10 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         const n = xpDayDiff(ds, p.start);
         const txt = ds < p.start ? `Start am ${xpDateLabel(p.start, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} (${n === 1 ? 'morgen' : 'in ' + n + ' Tagen'}). Bis dahin gilt „Mein Plan“.`
           : 'Dieser Plan ist abgeschlossen. Es gilt wieder „Mein Plan“.';
-        return `<div class="fo-card" style="padding:16px;color:var(--fo-text-2);">${planEsc(txt)}</div>`;
+        return xpKneeHtml(p, ds, true) + `<div class="fo-card" style="padding:16px;color:var(--fo-text-2);">${planEsc(txt)}</div>`;
       }
       const monday = xpMondayOf(ds), w = p.wochen?.[monday] || {}, wm = xpMatchWeek(p, monday);
-      return `<div class="fo-card" style="padding:12px 14px;">
+      return xpKneeHtml(p, ds, true) + xpKneeReviewHtml(p, ds) + `<div class="fo-card" style="padding:12px 14px;">
           <div style="font-weight:600;color:var(--fo-primary);">${planEsc(xpDateLabel(ds, { weekday: 'long', day: '2-digit', month: '2-digit' }))}</div>
           <div class="fo-row__sub">Woche ${w.nr} · ${planEsc(w.phase || '')} · ${xpKmText(wm)}</div>
           ${xpDayRowsHtml(p, wm, ds, true)}
@@ -11950,7 +12037,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
                 ${(lines.length ? lines : ['frei']).map(t => `<span style="display:block;font-size:12px;color:var(--fo-text-2);">${planEsc(t)}</span>`).join('')}</span>
               <span style="display:flex;align-items:center;gap:8px;flex-shrink:0;"><span style="font-size:12px;color:var(--fo-text-3);">${planFmtShortDate(d)}</span>${foIcon('chevD', 'fo-toggle-chev' + (open ? ' is-open' : ''))}</span>
             </button>
-            <div id="plan-day-${ds}" ${open ? '' : 'hidden'} style="padding:0 14px 12px;">${xpDayRowsHtml(p, wm, ds, false)}</div>
+            <div id="plan-day-${ds}" ${open ? '' : 'hidden'} style="padding:0 14px 12px;">${xpDayRowsHtml(p, wm, ds, false)}${xpKneeHtml(p, ds, false)}</div>
           </div>`;
       }).join('');
       return `<div class="fo-datenav" style="margin-bottom:10px;">${nav(-1, 'chevL', 'Vorherige Woche', i <= 0)}
@@ -11979,7 +12066,11 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
           <div class="fo-row__sub xp-total-km">Soll ${planFmtKm(soll)} ohne Rennen · Ist ${planFmtKm(ist)}</div>
         </div>
         <div class="fo-card" style="overflow:hidden;margin-bottom:10px;">${rows}</div>
-        ${kg ? `<button class="fo-btn fo-btn--secondary fo-btn--block" type="button" onclick="openPlanWeight('${planEsc(p.id)}')"><svg class="fo-i" aria-hidden="true"><use href="#i-edit"/></svg>Split Squats: ${fmtGewichtKg(kg)}</button>` : ''}`;
+        <div style="display:flex;flex-direction:column;gap:8px;">
+        <button class="fo-btn fo-btn--secondary fo-btn--block" type="button" onclick="openPlanSwap('${planEsc(p.id)}')"><svg class="fo-i" aria-hidden="true"><use href="#i-calendar"/></svg>Wochen tauschen</button>
+        <button class="fo-btn fo-btn--secondary fo-btn--block" type="button" onclick="openPlanPace('${planEsc(p.id)}')"><svg class="fo-i" aria-hidden="true"><use href="#i-edit"/></svg>Renntempo: ${planEsc(p.renntempo)} min/km</button>
+        ${kg ? `<button class="fo-btn fo-btn--secondary fo-btn--block" type="button" onclick="openPlanWeight('${planEsc(p.id)}')"><svg class="fo-i" aria-hidden="true"><use href="#i-edit"/></svg>Split Squats: ${fmtGewichtKg(kg)}</button>` : ''}
+        </div>`;
     }
 
     function renderExtraPlan(container, p) {
@@ -12075,7 +12166,7 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         <div class="fo-field" style="margin-top:14px;"><label class="fo-label" for="plan-detail-entry">Zugeordneter Lauf</label>
           <select id="plan-detail-entry" data-unit="${planEsc(u.id)}" class="fo-input" style="min-width:0;width:100%;">${opt('', 'Automatisch', prev[0] ?? (m.entryId || ''))}${wm.runs.filter(e => e.source !== 'plan').map(e => opt(String(e.id), `${xpDateLabel(e.datum)} · ${planFmtKm(parseFloat(e.distanz) || 0)}`, prev[0] ?? (m.entryId || ''))).join('')}${opt('keine', 'Kein Lauf', prev[0] ?? (m.entryId || ''))}</select></div>
         <div class="fo-field"><label class="fo-label" for="plan-detail-status">Status</label>
-          <select id="plan-detail-status" data-unit="${planEsc(u.id)}" class="fo-input" style="min-width:0;width:100%;">${[['', 'Automatisch'], ['erledigt', 'Erledigt'], ['teilweise', 'Teilweise']].map(([a, b]) => opt(a, b, prev[1] ?? (m.status || ''))).join('')}</select></div>` : '');
+          <select id="plan-detail-status" data-unit="${planEsc(u.id)}" class="fo-input" style="min-width:0;width:100%;">${[['', 'Automatisch'], ['erledigt', 'Erledigt'], ['teilweise', 'Teilweise'], ['ausgelassen', 'Ausgelassen']].map(([a, b]) => opt(a, b, prev[1] ?? (m.status || ''))).join('')}</select></div>` : '');
       document.getElementById('plan-detail-save').style.display = isRun ? '' : 'none';
       return true;
     }
@@ -12085,7 +12176,8 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
     window.savePlanDetail = async function() {
       const ctx = xpDetailCtx, p = ctx && xpById(ctx.planId);
       if (!p) return;
-      const entryId = document.getElementById('plan-detail-entry').value, status = document.getElementById('plan-detail-status').value;
+      const status = document.getElementById('plan-detail-status').value;
+      const entryId = status === 'ausgelassen' ? '' : document.getElementById('plan-detail-entry').value;
       const changes = { [ctx.unitId]: entryId || status ? { entryId: entryId || null, status: status || null } : null };
       // Ein Lauf gehört zu höchstens einer Einheit: frühere Hand-Zuordnung desselben Laufs lösen
       if (entryId && entryId !== 'keine') Object.entries(p.manuell || {}).forEach(([id, m]) => { if (id !== ctx.unitId && m?.entryId === entryId) changes[id] = m.status ? { entryId: null, status: m.status } : null; });
@@ -12133,6 +12225,353 @@ Antworte AUSSCHLIESSLICH mit validem JSON in exakt dieser Form, kein Text davor 
         showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
       }
     };
+
+    // ── 073a: Plan anpassen (verschieben, auslassen, Vorgaben ändern, Wochen tauschen, Renntempo) ──
+    // Nichts davon passiert automatisch. Einheiten behalten ihre id; ursprungsDatum = Datum laut Ausgangsplan.
+    function xpRawFind(p, unitId) {
+      for (const monday of Object.keys(p.wochen || {})) {
+        for (let i = 0; i < 7; i++) {
+          const unit = (p.wochen[monday][PLAN_DAYS[i].key] || []).find(u => u.id === unitId);
+          if (unit) return { monday, key: PLAN_DAYS[i].key, ds: planYmd(planWeekDatesFromMonday(monday)[i]), unit };
+        }
+      }
+      return null;
+    }
+    // changes: [{ id, ds?, patch? }] (patch-Wert undefined = Feld entfernen) -> nur die betroffenen Tage je Woche
+    function xpApplyChanges(p, changes) {
+      const wochen = {};
+      const day = (m, k) => { const w = (wochen[m] = wochen[m] || {}); return (w[k] = w[k] || [...(p.wochen[m]?.[k] || [])]); };
+      changes.forEach(c => {
+        const cur = xpRawFind(p, c.id);
+        if (!cur) return;
+        const to = c.ds || cur.ds, unit = { ...cur.unit, ...(c.patch || {}) };
+        Object.keys(unit).forEach(k => { if (unit[k] === undefined) delete unit[k]; });
+        const from = day(cur.monday, cur.key), i = from.findIndex(u => u.id === c.id);
+        if (to === cur.ds) { from[i] = unit; return; }
+        const orig = cur.unit.ursprungsDatum || cur.ds;
+        if (to === orig) delete unit.ursprungsDatum; else unit.ursprungsDatum = orig;
+        from.splice(i, 1);
+        day(xpMondayOf(to), planDayKeyForDate(to)).push(unit);
+      });
+      return wochen;
+    }
+    // Speichert und übernimmt { wochen, manuell, renntempo } (merge: nur genannte Tage/Felder)
+    async function xpCommitPlan(p, fields, okText) {
+      const f = Object.fromEntries(Object.entries(fields).filter(([, v]) => typeof v !== 'object' || Object.keys(v).length));
+      try {
+        await xpSavePlanFields(p, f);
+        Object.entries(f.wochen || {}).forEach(([m, w]) => { p.wochen[m] = { ...p.wochen[m], ...w }; });
+        if (f.manuell) p.manuell = { ...(p.manuell || {}), ...f.manuell };
+        if (f.renntempo) p.renntempo = f.renntempo;
+        bumpDataVersion();
+        cachePut('extraPlans', extraPlans);
+        renderTrainingPlan(true); renderFoodLog(); xpScheduleStand();
+        showToast(okText, 'ok');
+        return true;
+      } catch (err) {
+        console.error('Plan speichern fehlgeschlagen:', err);
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
+        return false;
+      }
+    }
+    function xpAdjustable(it) { return !it.entry && !it.planEntry && (it.status === 'offen' || it.status === 'ausgelassen'); }
+    function xpTeileKm(teile) {
+      return Math.round((teile || []).reduce((s, t) => s + (t.wdh || 1) * (t.km || 0) + ((t.wdh || 1) - 1) * (t.trabKm || 0), 0) * 100) / 100;
+    }
+    // Eingaben: km mit Komma/Punkt (max. 2 Nachkommastellen), Pace m:ss zwischen 2:00 und 15:59
+    function xpParseKm(raw, allowZero) {
+      const t = String(raw || '').trim().replace(',', '.');
+      const n = /^\d{1,2}(\.\d{1,2})?$/.test(t) ? Number(t) : NaN;
+      return n > 0 || (allowZero && (n === 0 || t === '')) ? n || 0 : null;
+    }
+    function xpParsePace(raw) {
+      const m = /^(\d{1,2}):([0-5]\d)$/.exec(String(raw || '').trim());
+      return m && Number(m[1]) >= 2 && Number(m[1]) <= 15 ? `${Number(m[1])}:${m[2]}` : null;
+    }
+    const xpPaceSek = t => { const [m, s] = t.split(':').map(Number); return m * 60 + s; };
+
+    let xpAdjustCtx = null; // { planId, unitId, ds, edit, teile }
+    window.openPlanAdjust = function(planId, unitId) {
+      const p = xpById(planId), cur = p && xpRawFind(p, unitId);
+      const it = cur && xpMatchWeek(p, cur.monday).items.find(x => x.unit.id === unitId);
+      if (!it || !xpAdjustable(it)) return;
+      const u = it.unit, isRace = u.art === 'rennen';
+      // Vorgaben nur bei künftigen Läufen (heute eingeschlossen)
+      const edit = u.typ === 'laufen' && !isRace && it.ds >= berlinTodayStr();
+      xpAdjustCtx = { planId, unitId, ds: it.ds, edit, teile: (u.teile || []).map(t => ({ wdh: t.wdh || 1, km: t.km, trabKm: t.trabKm || 0, art: ['L', 'RT', 'MAX'].includes(t.pace) ? t.pace : 'fest', pace: ['L', 'RT', 'MAX'].includes(t.pace) ? '' : t.pace })) };
+      const v = u.vorgabe || {}, manSkip = p.manuell?.[u.id]?.status === 'ausgelassen';
+      document.getElementById('plan-adjust-title').textContent = xpUnitTitle(u);
+      document.getElementById('plan-adjust-sub').textContent = xpDateLabel(it.ds) + ' · ' + xpStatusText(it);
+      const field = (id, label, val, extra = '') => `<div class="fo-field"><label class="fo-label" for="${id}">${label}</label><input id="${id}" class="fo-input" autocomplete="off" value="${planEsc(val)}" ${extra} style="min-width:0;width:100%;"></div>`;
+      document.getElementById('plan-adjust-body').innerHTML =
+        (isRace ? '' : field('plan-adjust-date', 'Tag', it.ds, `type="date" min="${p.start}" max="${p.ende}"`))
+        + (edit ? `<div id="plan-adjust-km-wrap">${field('plan-adjust-km', 'Distanz (km)', String(u.distanzKm || '').replace('.', ','), 'type="text" inputmode="decimal"')}</div>
+          ${v.paceVon || !u.teile ? `<div class="fo-grid2">${field('plan-adjust-von', 'Pace von (min/km)', v.paceVon || '', 'type="text" maxlength="5" placeholder="5:15"')}${field('plan-adjust-bis', 'Pace bis (min/km)', v.paceBis || '', 'type="text" maxlength="5" placeholder="5:25"')}</div>` : ''}
+          <div><div class="fo-label" style="margin-bottom:6px;">Teile <span id="plan-adjust-sum" style="font-weight:400;"></span></div><div id="plan-adjust-teile"></div>
+          <button class="fo-btn fo-btn--secondary fo-btn--sm" type="button" onclick="xpAddTeil()">Teil hinzufügen</button></div>` : '')
+        + `<button id="plan-adjust-skip" class="fo-btn fo-btn--secondary fo-btn--block" type="button" onclick="togglePlanSkip()">${manSkip ? 'Auslassen zurücknehmen' : 'Als ausgelassen markieren'}</button>`;
+      document.getElementById('plan-adjust-save').style.display = isRace ? 'none' : '';
+      if (edit) renderAdjustTeile();
+      pushModalState();
+      document.getElementById('plan-adjust-modal').style.display = 'flex';
+    };
+    window.closePlanAdjust = function() { document.getElementById('plan-adjust-modal').style.display = 'none'; xpAdjustCtx = null; };
+    function renderAdjustTeile() {
+      const list = xpAdjustCtx.teile;
+      const num = n => String(n ?? '').replace('.', ',');
+      const inp = (i, k, label, val, extra) => `<div class="fo-field"><label class="fo-label" for="xpt-${i}-${k}">${label}</label><input id="xpt-${i}-${k}" class="fo-input" type="text" autocomplete="off" value="${planEsc(val)}" ${extra} oninput="xpTeilInput(${i},'${k}',this.value)" style="min-width:0;width:100%;"></div>`;
+      document.getElementById('plan-adjust-teile').innerHTML = list.map((t, i) => `<div class="fo-card xp-teil" style="padding:10px;margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-weight:600;font-size:14px;">Teil ${i + 1}</span>
+            <button class="fo-iconbtn" type="button" onclick="xpRemoveTeil(${i})" aria-label="Teil ${i + 1} löschen"><svg class="fo-i" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+          <div class="fo-grid2">
+            ${inp(i, 'wdh', 'Wiederholungen', String(t.wdh), 'inputmode="numeric" maxlength="2"')}${inp(i, 'km', 'je km', num(t.km), 'inputmode="decimal"')}
+            <div class="fo-field"><label class="fo-label" for="xpt-${i}-art">Tempo</label><div class="fo-select"><select id="xpt-${i}-art" onchange="xpTeilInput(${i},'art',this.value)">${[['L', 'Locker'], ['RT', 'Renntempo'], ['MAX', 'Nach Gefühl'], ['fest', 'Feste Pace']].map(([a, b]) => `<option value="${a}" ${a === t.art ? 'selected' : ''}>${b}</option>`).join('')}</select><svg class="fo-i" aria-hidden="true"><use href="#i-chevD"/></svg></div></div>
+            ${t.art === 'fest' ? inp(i, 'pace', 'Pace (min/km)', t.pace, 'maxlength="5" placeholder="4:40"') : ''}
+            ${Number(t.wdh) > 1 ? inp(i, 'trabKm', 'Trab dazwischen (km)', num(t.trabKm), 'inputmode="decimal"') : ''}
+          </div></div>`).join('');
+      updateAdjustSum();
+    }
+    // Teile der Eingabe; Fehlertext, wenn etwas nicht passt
+    function xpReadTeile() {
+      const out = [];
+      for (let i = 0; i < xpAdjustCtx.teile.length; i++) {
+        const t = xpAdjustCtx.teile[i], wdh = /^\d{1,2}$/.test(String(t.wdh).trim()) ? Number(t.wdh) : 0, km = xpParseKm(t.km);
+        const trab = wdh > 1 ? xpParseKm(t.trabKm, true) : 0, pace = t.art === 'fest' ? xpParsePace(t.pace) : t.art;
+        if (wdh < 1) return { error: `Teil ${i + 1}: Wiederholungen ab 1 eingeben` };
+        if (km === null || trab === null) return { error: `Teil ${i + 1}: Kilometer prüfen` };
+        if (!pace) return { error: `Teil ${i + 1}: Pace als Minuten:Sekunden eingeben, z. B. 4:40` };
+        out.push(wdh > 1 ? { wdh, km, pace, trabKm: trab } : { km, pace });
+      }
+      return { teile: out };
+    }
+    function updateAdjustSum() {
+      const has = xpAdjustCtx.teile.length > 0, r = xpReadTeile();
+      document.getElementById('plan-adjust-sum').textContent = !has ? '(keine)' : r.teile ? `· zusammen ${planFmtKm(xpTeileKm(r.teile))}` : '';
+      document.getElementById('plan-adjust-km-wrap').style.display = has ? 'none' : ''; // mit Teilen ergibt sich die Distanz
+    }
+    window.xpTeilInput = function(i, k, value) {
+      const t = xpAdjustCtx?.teile[i];
+      if (!t) return;
+      const mehr = Number(t.wdh) > 1;
+      t[k] = value;
+      // nur neu zeichnen, wenn ein Feld dazukommt/wegfällt; Eingabe behält den Fokus
+      if (k === 'art' || (k === 'wdh' && mehr !== Number(value) > 1)) {
+        renderAdjustTeile();
+        const el = document.getElementById(`xpt-${i}-${k}`);
+        el.focus();
+        if (k === 'wdh') el.setSelectionRange(el.value.length, el.value.length);
+      } else updateAdjustSum();
+    };
+    window.xpAddTeil = function() { xpAdjustCtx.teile.push({ wdh: 1, km: '', trabKm: 0, art: 'L', pace: '' }); renderAdjustTeile(); };
+    window.xpRemoveTeil = function(i) { xpAdjustCtx.teile.splice(i, 1); renderAdjustTeile(); };
+    window.savePlanAdjust = async function() {
+      const ctx = xpAdjustCtx, p = ctx && xpById(ctx.planId), cur = p && xpRawFind(p, ctx.unitId);
+      if (!cur) return;
+      const bad = msg => showToast(msg, 'bad');
+      const ds = document.getElementById('plan-adjust-date').value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(ds) || ds < p.start || ds > p.ende) return bad('Bitte einen Tag im Planzeitraum wählen');
+      const change = { id: ctx.unitId, ds };
+      if (ctx.edit) {
+        const r = xpReadTeile();
+        if (r.error) return bad(r.error);
+        const km = r.teile.length ? xpTeileKm(r.teile) : xpParseKm(document.getElementById('plan-adjust-km').value);
+        if (!km) return bad('Bitte eine Distanz größer als 0 eingeben');
+        change.patch = { distanzKm: km, teile: r.teile.length ? r.teile : undefined };
+        const vonEl = document.getElementById('plan-adjust-von');
+        if (vonEl) {
+          const rawVon = vonEl.value.trim(), rawBis = document.getElementById('plan-adjust-bis').value.trim();
+          const von = xpParsePace(rawVon), bis = xpParsePace(rawBis);
+          const v = { ...(cur.unit.vorgabe || {}) };
+          if (!rawVon && !rawBis) { delete v.paceVon; delete v.paceBis; }
+          else if (!von || !bis || xpPaceSek(von) > xpPaceSek(bis)) return bad('Pace von/bis prüfen, z. B. 5:15 und 5:25');
+          else { v.paceVon = von; v.paceBis = bis; }
+          change.patch.vorgabe = v;
+        }
+      }
+      const moved = ds !== cur.ds;
+      const manuell = moved && p.manuell?.[ctx.unitId] ? { [ctx.unitId]: null } : {}; // verschoben = wieder offen
+      if (await xpCommitPlan(p, { wochen: xpApplyChanges(p, [change]), manuell }, moved ? `Verschoben auf ${xpDateLabel(ds)}` : 'Einheit gespeichert')) closePlanAdjust();
+    };
+    window.togglePlanSkip = async function() {
+      const ctx = xpAdjustCtx, p = ctx && xpById(ctx.planId);
+      if (!p) return;
+      const skip = p.manuell?.[ctx.unitId]?.status !== 'ausgelassen';
+      if (await xpCommitPlan(p, { manuell: { [ctx.unitId]: skip ? { entryId: null, status: 'ausgelassen' } : null } }, skip ? 'Als ausgelassen markiert' : 'Auslassen zurückgenommen')) closePlanAdjust();
+    };
+
+    // Zwei Wochen tauschen: Läufe wechseln paarweise den Platz (gleicher Wochentag, sonst der Reihe nach).
+    // Ist einer von beiden erledigt oder sein Tag vorbei, bleibt das Paar, wie es ist.
+    function xpSwapPlan(p, mA, mB) {
+      const today = berlinTodayStr();
+      const runs = m => xpMatchWeek(p, m).items.filter(it => it.unit.typ === 'laufen' && it.unit.art !== 'rennen')
+        .map(it => ({ it, key: planDayKeyForDate(it.ds), fest: !xpAdjustable(it) || it.ds < today }));
+      const a = runs(mA), b = runs(mB), changes = [], bleibt = [], pairs = [];
+      const pair = (x, y) => { pairs.push([x, y]); a.splice(a.indexOf(x), 1); b.splice(b.indexOf(y), 1); };
+      [...a].forEach(x => { const y = b.find(z => z.key === x.key); if (y) pair(x, y); });
+      while (a.length && b.length) pair(a[0], b[0]);
+      pairs.forEach(([x, y]) => {
+        if (x.fest || y.fest) bleibt.push(x.it, y.it);
+        else changes.push({ id: x.it.unit.id, ds: y.it.ds, it: x.it }, { id: y.it.unit.id, ds: x.it.ds, it: y.it });
+      });
+      // ohne Gegenstück: gleicher Wochentag in der anderen Woche
+      [[a, mB], [b, mA]].forEach(([rest, m]) => rest.forEach(x => {
+        const ds = planYmd(planWeekDatesFromMonday(m)[PLAN_DAYS.findIndex(d => d.key === x.key)]);
+        if (x.fest || ds < today) bleibt.push(x.it); else changes.push({ id: x.it.unit.id, ds, it: x.it });
+      }));
+      return { changes, bleibt };
+    }
+    // Wochen zur Auswahl: ohne Rennwoche, ohne ganz vergangene Wochen
+    function xpSwapWeeks(p) {
+      return xpWeekKeys(p).filter(m => m >= planCurrentMonday() && !PLAN_DAYS.some(d => (p.wochen[m][d.key] || []).some(u => u.art === 'rennen')));
+    }
+    let xpSwapPlanId = null;
+    window.openPlanSwap = function(planId, nrA, nrB) {
+      const p = xpById(planId);
+      if (!p) return;
+      const weeks = xpSwapWeeks(p);
+      if (weeks.length < 2) { showToast('Keine zwei Wochen mehr zum Tauschen', 'bad'); return; }
+      xpSwapPlanId = planId;
+      const byNr = nr => weeks.find(m => p.wochen[m].nr === nr);
+      const start = weeks[0] === planCurrentMonday() && weeks.length > 2 ? 1 : 0;
+      const sel = [byNr(nrA) || weeks[start], byNr(nrB) || weeks[start + 1]];
+      ['plan-swap-a', 'plan-swap-b'].forEach((id, i) => {
+        document.getElementById(id).innerHTML = weeks.map(m => `<option value="${m}" ${m === sel[i] ? 'selected' : ''}>${p.wochen[m].nr} · ab ${planFmtShortDate(planParseYmd(m))}</option>`).join('');
+      });
+      renderPlanSwap();
+      pushModalState();
+      document.getElementById('plan-swap-modal').style.display = 'flex';
+    };
+    window.closePlanSwap = function() { document.getElementById('plan-swap-modal').style.display = 'none'; xpSwapPlanId = null; };
+    window.renderPlanSwap = function() {
+      const p = xpById(xpSwapPlanId);
+      if (!p) return;
+      const [mA, mB] = ['plan-swap-a', 'plan-swap-b'].map(id => document.getElementById(id).value);
+      const { changes, bleibt } = mA === mB ? { changes: [], bleibt: [] } : xpSwapPlan(p, mA, mB);
+      const block = m => {
+        const neu = changes.filter(c => xpMondayOf(c.ds) === m).sort((x, y) => x.ds.localeCompare(y.ds));
+        return neu.length ? `<div style="font-weight:600;margin-top:6px;">Neu in Woche ${p.wochen[m].nr}</div>${neu.map(c => `<div class="xp-swap-row" style="font-size:14px;color:var(--fo-text-2);padding:2px 0;">${planEsc(`${xpDateLabel(c.ds)}: ${xpUnitTitle(c.it.unit)}`)}</div>`).join('')}` : '';
+      };
+      document.getElementById('plan-swap-preview').innerHTML = mA === mB ? '<div class="fo-help">Bitte zwei verschiedene Wochen wählen.</div>'
+        : (changes.length ? block(mA) + block(mB) : '<div class="fo-help">In diesen Wochen gibt es keine Läufe mehr zum Tauschen.</div>')
+        + (bleibt.length ? `<div style="font-weight:600;margin-top:6px;">Bleibt unverändert</div>${bleibt.map(it => `<div class="xp-swap-keep" style="font-size:14px;color:var(--fo-text-2);padding:2px 0;">${planEsc(`${xpDateLabel(it.ds)}: ${xpUnitTitle(it.unit)}`)}</div>`).join('')}` : '');
+      document.getElementById('plan-swap-save').disabled = !changes.length;
+    };
+    window.savePlanSwap = async function() {
+      const p = xpById(xpSwapPlanId);
+      if (!p) return;
+      const [mA, mB] = ['plan-swap-a', 'plan-swap-b'].map(id => document.getElementById(id).value);
+      if (mA === mB) return;
+      const { changes, bleibt } = xpSwapPlan(p, mA, mB);
+      if (!changes.length) return;
+      const wochen = xpApplyChanges(p, changes.map(({ id, ds }) => ({ id, ds })));
+      // Die Phase (z. B. Entlastung) beschreibt die Läufe und geht mit, wenn alle Läufe tauschen
+      if (!bleibt.length) { wochen[mA].phase = p.wochen[mB].phase; wochen[mB].phase = p.wochen[mA].phase; }
+      if (await xpCommitPlan(p, { wochen }, `Woche ${p.wochen[mA].nr} und ${p.wochen[mB].nr} getauscht`)) closePlanSwap();
+    };
+
+    // Renntempo: gilt für alle Vorgaben "RT"; feste Paces (z. B. 4:30 in Woche 5–10) bleiben
+    let xpPacePlanId = null;
+    window.openPlanPace = function(planId) {
+      const p = xpById(planId);
+      if (!p) return;
+      xpPacePlanId = planId;
+      document.getElementById('plan-pace-input').value = p.renntempo || '';
+      const rt = xpWeekKeys(p).flatMap(m => PLAN_DAYS.flatMap((d, i) => (p.wochen[m][d.key] || [])
+        .filter(u => u.vorgabe?.pace === 'RT' || (u.teile || []).some(t => t.pace === 'RT')).map(u => `${xpDateLabel(planYmd(planWeekDatesFromMonday(m)[i]))} ${xpUnitTitle(u)}`)));
+      document.getElementById('plan-pace-help').textContent = `Gilt für alle Einheiten mit der Vorgabe „Renntempo“: ${rt.join(', ') || 'keine'}. Fest eingetragene Paces ändern sich nicht.`;
+      pushModalState();
+      document.getElementById('plan-pace-modal').style.display = 'flex';
+    };
+    window.closePlanPace = function() { document.getElementById('plan-pace-modal').style.display = 'none'; xpPacePlanId = null; };
+    window.savePlanPace = async function() {
+      const p = xpById(xpPacePlanId), pace = xpParsePace(document.getElementById('plan-pace-input').value);
+      if (!p) return;
+      if (!pace) { showToast('Bitte als Minuten:Sekunden eingeben, z. B. 4:30', 'bad'); return; }
+      if (await xpCommitPlan(p, { renntempo: pace }, 'Renntempo gespeichert')) closePlanPace();
+    };
+
+    // ── 073a: Knie-Check am Morgen nach Lauf oder Zirkel ──
+    // users/{uid}/kneeChecks/{yyyy-mm-dd} { date, antwort, notiz, updatedAt }. Keine Antwort = kein Dokument (nie "wie immer").
+    const KNEE_LABEL = { wie_immer: 'Wie immer', schlechter: 'Schlechter', deutlich_schlechter: 'Deutlich schlechter' };
+    const KNEE_HINT = 'Nächsten Lauf locker und kürzer oder streichen, Split Squats ohne Gewicht.';
+    const KNEE_REVIEW = { 'hm-2027': { am: '2027-01-17', seit: '2027-01-04', tausch: [3, 4] } }; // Rückblick laut Vorgabe
+    async function loadKneeChecks() {
+      const snap = await getDocs(userKneeChecksCol());
+      if (snap.metadata?.fromCache && !snap.size && kneeChecks.size) return;
+      const next = new Map();
+      snap.forEach(d => next.set(d.id, { ...d.data(), date: d.id }));
+      kneeChecks = next;
+      cachePut('kneeChecks', [...kneeChecks.values()]);
+    }
+    const kneeWorse = k => !!k && (k.antwort === 'schlechter' || k.antwort === 'deutlich_schlechter');
+    function xpNextDay(ds, n) { const d = planParseYmd(ds); return planYmd(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); }
+    // Lauf oder Zirkel am Vortag, Morgen im Planzeitraum (bis einschließlich Tag nach dem Rennen)
+    function xpKneeDue(p, ds) {
+      if (ds < p.start || ds > xpNextDay(p.ende, 1) || ds > berlinTodayStr()) return false;
+      const prev = xpNextDay(ds, -1);
+      return getEffectiveTrainingEntries().some(e => e.datum === prev && (e.typ === 'laufen' || e.typ === 'zirkel'));
+    }
+    function xpKneeHtml(p, ds, card) {
+      const k = kneeChecks.get(ds);
+      if (!k && !xpKneeDue(p, ds)) return '';
+      const inner = `<div style="font-weight:600;margin-bottom:8px;">Knie${card ? ' heute Morgen' : ' am Morgen'}:</div>
+          <div class="fo-seg" role="group" aria-label="Knie-Check">${Object.entries(KNEE_LABEL).map(([v, l]) =>
+        `<button class="fo-seg__btn${k?.antwort === v ? ' is-active' : ''}" type="button" data-knee="${v}" aria-pressed="${k?.antwort === v}" onclick="saveKneeCheck('${ds}','${v}')" style="min-height:44px;white-space:normal;">${l}</button>`).join('')}</div>
+          ${kneeWorse(k) ? `<div class="xp-knee-hint" style="margin-top:8px;font-size:14px;">${KNEE_HINT}</div>` : ''}
+          ${k ? `${k.notiz ? `<div class="xp-knee-note" style="margin-top:8px;font-size:14px;color:var(--fo-text-2);overflow-wrap:anywhere;">${planEsc(k.notiz)}</div>` : ''}<button class="fo-btn fo-btn--ghost fo-btn--sm" type="button" onclick="openKneeNote('${ds}')" style="margin-top:4px;">${k.notiz ? 'Notiz ändern' : 'Notiz hinzufügen'}</button>` : ''}`;
+      return card ? `<div class="fo-card xp-knee" data-date="${ds}" style="padding:12px 14px;margin-bottom:10px;">${inner}</div>`
+        : `<div class="xp-knee" data-date="${ds}" style="border-top:1px solid var(--fo-line);padding-top:10px;margin-top:4px;">${inner}</div>`;
+    }
+    async function xpWriteKnee(ds, patch, okText) {
+      const old = kneeChecks.get(ds) || {};
+      const data = { date: ds, antwort: patch.antwort ?? old.antwort, notiz: patch.notiz ?? old.notiz ?? '', updatedAt: new Date().toISOString() };
+      if (!KNEE_LABEL[data.antwort]) return false;
+      try {
+        await setDoc(doc(userKneeChecksCol(), ds), data);
+        kneeChecks.set(ds, data);
+        cachePut('kneeChecks', [...kneeChecks.values()]);
+        renderTrainingPlan(true);
+        showToast(okText, 'ok');
+        return true;
+      } catch (err) {
+        console.error('Knie-Check speichern fehlgeschlagen:', err);
+        showToast('Speichern fehlgeschlagen' + errCodeSuffix(err), 'bad');
+        return false;
+      }
+    }
+    window.saveKneeCheck = function(ds, antwort) { return xpWriteKnee(ds, { antwort }, 'Knie-Check gespeichert'); };
+    let kneeNoteDate = null;
+    window.openKneeNote = function(ds) {
+      const k = kneeChecks.get(ds);
+      if (!k) return;
+      kneeNoteDate = ds;
+      document.getElementById('knee-note-sub').textContent = `${xpDateLabel(ds)} · ${KNEE_LABEL[k.antwort] || ''}`;
+      document.getElementById('knee-note-text').value = k.notiz || '';
+      pushModalState();
+      document.getElementById('knee-note-modal').style.display = 'flex';
+    };
+    window.closeKneeNote = function() { document.getElementById('knee-note-modal').style.display = 'none'; kneeNoteDate = null; };
+    window.saveKneeNote = async function() {
+      if (kneeNoteDate && await xpWriteKnee(kneeNoteDate, { notiz: document.getElementById('knee-note-text').value.trim().slice(0, 300) }, 'Notiz gespeichert')) closeKneeNote();
+    };
+    // Rückblick am festgelegten Tag: alle Morgen seit Planbeginn; war einer schlechter, Tausch anbieten (kein Automatismus)
+    function xpKneeReviewHtml(p, ds) {
+      const r = KNEE_REVIEW[p.id];
+      if (!r || ds !== r.am) return '';
+      const days = [];
+      for (let d = r.seit; d <= ds; d = xpNextDay(d, 1)) if (kneeChecks.has(d) || xpKneeDue(p, d)) days.push(d);
+      const [a, b] = r.tausch, week = nr => p.wochen[xpWeekKeys(p).find(m => p.wochen[m].nr === nr)];
+      const monB = xpWeekKeys(p).find(m => p.wochen[m].nr === b);
+      const swapped = PLAN_DAYS.some(d => (week(a)[d.key] || []).some(u => u.typ === 'laufen' && u.ursprungsDatum && xpMondayOf(u.ursprungsDatum) === monB));
+      const worse = days.some(d => kneeWorse(kneeChecks.get(d)));
+      return `<div class="fo-card xp-knee-review" style="padding:12px 14px;margin-bottom:10px;">
+          <div style="font-weight:600;margin-bottom:6px;">Knie seit ${xpDateLabel(r.seit)}</div>
+          ${days.map(d => { const k = kneeChecks.get(d); return `<div class="xp-knee-row" style="display:flex;gap:10px;font-size:14px;padding:4px 0;border-top:1px solid var(--fo-line);"><span style="flex:0 0 78px;color:var(--fo-text-2);">${xpDateLabel(d)}</span><span style="min-width:0;overflow-wrap:anywhere;">${k ? planEsc(KNEE_LABEL[k.antwort] || '') + (k.notiz ? ` <span style="color:var(--fo-text-2);">– ${planEsc(k.notiz)}</span>` : '') : '<span style="color:var(--fo-text-3);">keine Antwort</span>'}</span></div>`; }).join('') || '<div class="fo-row__sub">Keine Trainingstage im Zeitraum.</div>'}
+          ${swapped ? `<div style="margin-top:8px;font-size:14px;">Woche ${a} und ${b} sind getauscht.</div>`
+            : worse ? `<div style="margin-top:8px;font-size:14px;">Mindestens ein Morgen war schlechter. Du kannst Woche ${a} (${planEsc(week(a).phase)}) und Woche ${b} (${planEsc(week(b).phase)}) tauschen.</div>
+          <button class="fo-btn fo-btn--primary fo-btn--sm" type="button" onclick="openPlanSwap('${planEsc(p.id)}',${a},${b})" style="margin-top:8px;">Woche ${a} und ${b} tauschen</button>` : ''}
+        </div>`;
+    }
 
     // 066c (K3): renderPlanWeek in benannte Teilschritte zerlegt (reines Refactoring, Ausgabe-HTML identisch).
     const planFmtShortDate = d => d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });

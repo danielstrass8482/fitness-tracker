@@ -43,7 +43,7 @@ const build = p => p.evaluate(() => (document.getElementById('app-build-marker')
   await page.waitForFunction(() => /Build: TEST-BUILD-1/.test((document.getElementById('app-build-marker') || {}).textContent || ''), null, { timeout: 15000 });
   check('Online: SW kontrolliert Seite, Build 1 sichtbar', await page.evaluate(() => !!navigator.serviceWorker.controller), await build(page));
   const keys = await page.evaluate(async () => { const o = {}; for (const k of await caches.keys()) o[k] = (await (await caches.open(k)).keys()).length; return o; });
-  check('Caches gefuellt (Shell >=1, Static >=3 SDK-Dateien)', (keys['fuelofit-shell-v2'] || 0) >= 1 && (keys['fuelofit-static-v2'] || 0) >= 3, keys);
+  check('Caches gefuellt (Shell >=1, Static >=3 SDK-Dateien)', (keys['fuelofit-shell-v3'] || 0) >= 1 && (keys['fuelofit-static-v3'] || 0) >= 3, keys);
 
   // Offline-Start
   await ctx.setOffline(true);

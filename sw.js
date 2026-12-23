@@ -2,11 +2,13 @@
 // - index.html / Navigation: NETZWERK ZUERST (cache:'no-cache', ETag-Revalidierung); Antwort wird als
 //   Offline-Rückfall abgelegt. Gecachte Version wird nur ausgeliefert, wenn das Netz fehlschlägt.
 // - Firebase-SDK unter /firebasejs/<Version>/ (Version in der URL = unveränderlich): Cache zuerst.
-// - Versionierte Icons (-v2): Cache zuerst. Alles andere (Firestore, Auth, Functions, APIs): nicht angefasst.
+// - Manifest und App-Icons (075): NETZWERK ZUERST, Cache nur als Offline-Rückfall. Alles andere (Firestore, Auth, Functions, APIs): nicht angefasst.
 // Notausschalter: App mit ?sw=off öffnen (index.html) oder diese Datei durch ein Abmelde-Skript ersetzen.
-const SHELL_CACHE = 'fuelofit-shell-v2';
-const STATIC_CACHE = 'fuelofit-static-v2';
+const SHELL_CACHE = 'fuelofit-shell-v3';
+const STATIC_CACHE = 'fuelofit-static-v3';
 const KEEP = [SHELL_CACHE, STATIC_CACHE];
+const ICON_FILES = ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-monochrome.svg',
+  'apple-touch-icon-180.png', 'favicon-32.png', 'favicon.svg'];
 
 self.addEventListener('install', () => { self.skipWaiting(); });
 
@@ -21,8 +23,8 @@ self.addEventListener('activate', e => {
 function isSdk(url) {
   return url.hostname === 'www.gstatic.com' && /^\/firebasejs\/\d+\.\d+\.\d+\//.test(url.pathname);
 }
-function isVersionedAsset(url) {
-  return url.origin === self.location.origin && /-v\d+\.(png|svg)$/.test(url.pathname);
+function isAppIcon(url) {
+  return url.origin === self.location.origin && ICON_FILES.includes(url.pathname.split('/').pop());
 }
 
 async function networkFirst(req, cacheName, fetchOpts) {
@@ -52,7 +54,8 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  if (isSdk(url) || isVersionedAsset(url)) { e.respondWith(cacheFirst(req)); return; }
+  if (isSdk(url)) { e.respondWith(cacheFirst(req)); return; }
+  if (isAppIcon(url)) { e.respondWith(networkFirst(req, STATIC_CACHE, { cache: 'no-cache' })); return; }
 
   const sameOrigin = url.origin === self.location.origin;
   const isPage = sameOrigin && (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/'));

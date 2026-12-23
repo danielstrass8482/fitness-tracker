@@ -52,6 +52,7 @@ const TESTS = [
   { file: 'run-072-streckenname.js', args: [] },
   { file: 'run-073-hm-plan.js', args: [] },
   { file: 'run-073a-plan-anpassen.js', args: [] },
+  { file: 'run-076-naehrwerte-zuordnung.js', args: [] },
 ];
 
 function statusFor(code) {

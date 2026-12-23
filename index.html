@@ -2296,7 +2296,7 @@
 
     // Versionsmarker: von Hand bei jedem Commit aktualisieren (Datum/Uhrzeit, Europe/Berlin), damit auf
     // dem Gerät nachprüfbar ist, welcher Stand tatsächlich läuft (siehe Einstellungen-Tab, unten).
-    const APP_BUILD = '2026-12-23 18:10';
+    const APP_BUILD = '2026-12-23 18:41';
     console.info('Fuelofit Build:', APP_BUILD);
     const buildMarkerText = 'Build: ' + APP_BUILD + (fsCacheOff ? ' · Cache aus' : '');
     document.addEventListener('DOMContentLoaded', () => {
@@ -3878,42 +3878,13 @@
     // ── Tagebuch-IDs reparieren ──────────────────────────────────────────────
     window.repairFoodIds = async function() {
       if (!await showConfirm('Tagebuch-IDs reparieren?',
-        'Einträge mit ungültiger foodId werden über den Namen (exakt + Tippfehler-tolerant) mit der Lebensmittel-DB abgeglichen und korrigiert.',
+        'Einträge mit ungültiger foodId werden nur bei exakt gleichem Namen mit der Lebensmittel-DB abgeglichen und korrigiert.',
         '🔧', 'Reparieren', false)) return;
 
       showToast('Analysiere Tagebuch...', 'wait');
 
-      // Levenshtein-Distanz
-      function levenshtein(a, b) {
-        const m = a.length, n = b.length;
-        const dp = Array.from({length: m+1}, (_, i) => Array.from({length: n+1}, (_, j) => i === 0 ? j : j === 0 ? i : 0));
-        for (let i = 1; i <= m; i++)
-          for (let j = 1; j <= n; j++)
-            dp[i][j] = a[i-1] === b[j-1] ? dp[i-1][j-1] : 1 + Math.min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1]);
-        return dp[m][n];
-      }
-
-      // Name → food Map (exakt, lowercase)
-      const nameMap = {};
-      foodDB.forEach(f => { nameMap[f.name.toLowerCase().trim()] = f; });
-
-      // Alle foodDB-Namen für Fuzzy-Matching vorbereiten
-      const allFoods = foodDB.map(f => ({ food: f, lower: f.name.toLowerCase().trim() }));
-
-      function findBestMatch(name) {
-        const nameLower = name.toLowerCase().trim();
-        // 1. Exakter Match
-        if (nameMap[nameLower]) return nameMap[nameLower];
-        // 2. Fuzzy Match — max Distanz abhängig von Namenslänge
-        const maxDist = nameLower.length <= 6 ? 1 : nameLower.length <= 12 ? 2 : 3;
-        let best = null, bestDist = maxDist + 1;
-        for (const {food, lower} of allFoods) {
-          if (Math.abs(lower.length - nameLower.length) > maxDist) continue;
-          const dist = levenshtein(nameLower, lower);
-          if (dist < bestDist) { bestDist = dist; best = food; }
-        }
-        return bestDist <= maxDist ? best : null;
-      }
+      // 076: Zuordnung nur bei exakt gleichem, eindeutigem Namen – nie ähnlich, nie über Namensteile.
+      const findBestMatch = name => foodByExactName(name);
 
       // Alle Tagebuch-Einträge prüfen
       const allEntries = Object.values(foodLog).flat();
@@ -4047,6 +4018,7 @@
       const existing = foodDB.find(f => String(f.id) === String(id)) || {};
       const food = { ...existing, id, name, kcal, protein, carbs, fat };
       if (kategorie) food.kategorie = kategorie; else delete food.kategorie;
+      if (!await confirmNaehrwertHinweise(naehrwertHinweise(food))) return; // 076: nur Hinweis
       if (fooddbServings.length) food.servings = fooddbServings.map(sv => ({ name: sv.name, grams: sv.grams, source: sv.source === 'off' ? 'off' : 'user' }));
       else delete food.servings;
       
@@ -4154,6 +4126,95 @@
       openRecipeModal(null); // null = neues Rezept
     };
 
+    // ── 076: Nährwert-Zuordnung und Plausibilitätshinweise ───────────────────
+    // Ursache der Verwechslungen (FDDB-Import 17.04.2026): Werte wurden über Namensteile vergeben
+    // ("ei" in Reis/Leinsamen → Ei, "ol" in Schokolade → Öl). Deshalb: ID, sonst exakt gleicher und
+    // eindeutiger Name, sonst null. Nie Teilstrings, nie Ähnlichkeit.
+    function foodByExactName(name) {
+      const n = String(name || '').toLowerCase().trim();
+      if (!n) return null;
+      const hits = foodDB.filter(f => String(f.name || '').toLowerCase().trim() === n);
+      return hits.length === 1 ? hits[0] : null;
+    }
+    function resolveIngredientFood(ing) {
+      if (!ing) return null;
+      return foodDB.find(f => String(f.id) === String(ing.foodId)) || foodByExactName(ing.name);
+    }
+    window.resolveIngredientFood = resolveIngredientFood;
+
+    const NW_KEYS = ['kcal', 'protein', 'carbs', 'fat'];
+    const nwVals = f => NW_KEYS.map(k => Number(f && f[k]) || 0);
+    const nwPer100Text = f => `${fmt(Number(f.kcal) || 0)} kcal · P ${fmt(Number(f.protein) || 0, 1)}g · KH ${fmt(Number(f.carbs) || 0, 1)}g · F ${fmt(Number(f.fat) || 0, 1)}g / 100g`;
+    // Zutat ohne jeden Nährwert (Wasser/Salz/Tee u. Ä. sind zu Recht 0)
+    function ingredientWithoutNutrition(ing) {
+      if (nwVals(ing).some(v => v > 0) || !((Number(ing.amount) || 0) > 0)) return false;
+      if (/wasser|salz|tee\b|zero|süßstoff|brühe|drops/i.test(ing.name || '')) return false;
+      return true;
+    }
+    // Typische Quellen falscher Werte; "eigen" = Namen, die diese Werte haben dürfen
+    const NW_QUELLEN = [
+      { name: 'Ei', v: [155, 13, 1.1, 11], tol: [8, 1, 0.6, 1], eigen: /(^|[^a-zäöüß])(ei|eier|hühnerei(er)?|bio-eier|rührei|spiegelei|omelette?)([^a-zäöüß]|$)/i },
+      { name: 'Milch', v: [64, 3.3, 4.8, 3.5], tol: [3, 0.2, 0.3, 0.3], eigen: /milch(?!reis|schoko|brötchen)|joghurt|kefir|drink/i },
+      { name: 'Öl', v: [900, 0, 0, 100], tol: [90, 1, 1, 10], eigen: /öl([^a-zäöüß]|$)|öl,|schmalz|fett/i },
+      { name: 'Butter', v: [734, 0.9, 0.9, 81.8], tol: [25, 0.5, 0.5, 3], eigen: /butter|margarine|rama|mayonn?aise|öl/i },
+      { name: 'Tomaten', v: [18, 1, 3.9, 0.2], tol: [1, 0.2, 0.3, 0.1], eigen: /^(?!.*(mark|getrocknet)).*tomate/i },
+      { name: 'grüne Bohnen', v: [31, 1.8, 7.1, 0.2], tol: [2, 0.2, 0.4, 0.1], eigen: /^(?!.*(kidney|weiße|schwarze|soja)).*bohne/i },
+    ];
+    const NW_ZUBEREITET = /gekocht|gegart|gebraten|zubereitet|gedünstet|fertig|portion|stück|salat|suppe|bolognese|bowl|sauce|soße|sosse|eis([^a-zäöüß]|$)|eisbecher|pudding,|drink|kuchen|mit |in /i;
+    // gemeinsames Wort (ab 4 Buchstaben) = gleiche Art, kein Fremdwert-Verdacht
+    const nwWoerter = n => String(n || '').toLowerCase().split(/[^a-zäöüß]+/).filter(w => w.length >= 4);
+    const nwNameVerwandt = (a, b) => nwWoerter(a).some(x => nwWoerter(b).some(y => x.includes(y) || y.includes(x)));
+    // Hinweise (Texte) zu einem Lebensmittel je 100 g. Nur Hinweis, blockiert nie.
+    function naehrwertHinweise(food, db = foodDB) {
+      const name = String(food.name || ''), out = [];
+      const [kcal, p, kh, fett] = nwVals(food), v = [kcal, p, kh, fett];
+      if (!v.some(x => x > 0)) return out;
+      const roh = !NW_ZUBEREITET.test(name);
+      const q = NW_QUELLEN.find(r => !r.eigen.test(name) && r.v.every((x, i) => Math.abs(x - v[i]) <= r.tol[i]));
+      if (q) out.push(`hat die Werte von ${q.name}`);
+      else if (food.kategorie && v.filter(x => x > 0).length >= 3) {
+        const twin = db.find(f => String(f.id) !== String(food.id) && f.kategorie && f.kategorie !== food.kategorie && !nwNameVerwandt(f.name, name) && nwVals(f).every((x, i) => x === v[i]));
+        if (twin) out.push(`hat genau die Werte von „${twin.name}“`);
+      }
+      if (roh && kcal < 250 && /(mehl|gries(s|ß)?|grieß|flocken|spaghetti|spirelli|penne|couscous|cous-cous|bulgur|quinoa|hirse|stärke|(^|[^a-zäöüß])(\S*[^e\s])?reis|(^|\s)nudeln)([^a-zäöüß]|$)/i.test(name) && !/schupfnudel|gnocchi|wassereis/i.test(name))
+        out.push(`nur ${fmt(kcal)} kcal, trockene Getreideprodukte haben über 250`);
+      else if (roh && kcal < 250 && /pulver|platten|trockenware/i.test(name) && !/backpulver|brühe/i.test(name))
+        out.push(`nur ${fmt(kcal)} kcal, eher Werte des fertigen Gerichts`);
+      else if (roh && kcal < 200 && /teig([^a-zäöüß]|$)/i.test(name))
+        out.push(`nur ${fmt(kcal)} kcal, für rohen Teig zu wenig`);
+      if (roh && kcal < 400 && /(leinsamen|chiasamen|sesam|nüsse|nusskerne|mandeln|mandelmus|nussmus|pinienkerne|sonnenblumenkerne|kürbiskerne|cashews?|pistazien)([^a-zäöüß]|$)/i.test(name) && !/brot|brötchen|wrap|riegel|bar([^a-z]|$)/i.test(name))
+        out.push(`nur ${fmt(kcal)} kcal, Nüsse und Samen haben über 400`);
+      if (kh < 60 && /(zucker|sirup|dicksaft|honig)([^a-zäöüß]|$)/i.test(name) && !/ohne|weniger|zero|0 ?%|zuckerfrei|mit |, ?honig|honig-/i.test(name))
+        out.push(`nur ${fmt(kh, 1)} g KH, Zucker und Sirup haben über 60`);
+      if (kcal > 850 && !/öl([^a-zäöüß]|$)|öl,|schmalz|fett/i.test(name) && !(q && q.name === 'Öl')) out.push(`${fmt(kcal)} kcal sind nur bei Fetten möglich`);
+      if (p + kh + fett > 105) out.push(`P + KH + F ergeben über 100 g`);
+      return out;
+    }
+    window.naehrwertHinweise = naehrwertHinweise;
+    // Prüfung eines Rezepts: Zutat gegen Katalog, dazu die Hinweise je Zutat
+    function rezeptHinweise(ings) {
+      const out = [];
+      (ings || []).forEach(ing => {
+        const a = Number(ing.amount) || 0;
+        if (!a) return;
+        if (ingredientWithoutNutrition(ing)) { out.push(`${ing.name}: ohne Nährwerte`); return; }
+        const food = resolveIngredientFood(ing);
+        const per100 = { id: food ? food.id : ing.foodId, name: ing.name, kategorie: food && food.kategorie };
+        NW_KEYS.forEach(k => { per100[k] = food ? Number(food[k]) || 0 : (Number(ing[k]) || 0) * 100 / a; });
+        const abw = food && nwVals(ing).some((x, i) => Math.abs(x - nwVals(food)[i] * a / 100) > Math.max(i ? 1 : 5, Math.abs(x) * 0.08));
+        if (abw) out.push(`${ing.name}: Werte weichen vom Katalog ab`);
+        // Rundung kleiner Mengen nicht melden
+        if (food || a >= 20) naehrwertHinweise(per100).forEach(h => out.push(`${ing.name}: ${h}`));
+      });
+      return out;
+    }
+    window.rezeptHinweise = rezeptHinweise;
+    async function confirmNaehrwertHinweise(list) {
+      if (!list.length) return true;
+      const more = list.length > 6 ? ` … und ${list.length - 6} weitere` : '';
+      return showConfirm('Nährwerte prüfen?', list.slice(0, 6).join(' • ') + more, 'food', 'Trotzdem speichern', false, 'Zurück');
+    }
+
     // ── Recipe Modal State ───────────────────────────────────────────────────
     let recipeModalIngredients = []; // working copy
 
@@ -4255,7 +4316,8 @@
         <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);">
           <div style="flex:1;">
             <div style="font-weight:500;font-size:14px;">${escHtml(ing.name)}</div>
-            <div style="font-size:12px;color:var(--muted);">${fmt(ing.kcal)} kcal · P ${fmt(ing.protein,1)}g · K ${fmt(ing.carbs,1)}g · F ${fmt(ing.fat,1)}g</div>
+            <div class="ing-sum" style="font-size:12px;color:var(--muted);">${ingredientSumText(ing)}</div>
+            <div class="ing-per100" style="font-size:11px;color:var(--muted);">${ingredientPer100Html(ing)}</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             <input type="number" value="${ing.amount}" min="1" step="1"
@@ -4268,16 +4330,36 @@
       `).join('');
     }
 
+    const ingredientSumText = ing => `${fmt(ing.kcal)} kcal · P ${fmt(ing.protein,1)}g · K ${fmt(ing.carbs,1)}g · F ${fmt(ing.fat,1)}g`;
+    // Werte je 100 g: aus dem Katalog, sonst aus der Rezeptkopie (dann so gekennzeichnet)
+    const ingredientBase = new WeakMap(); // Kopie je 100 g beim Öffnen (nicht gespeichert)
+    function ingredientPer100(ing) {
+      const food = resolveIngredientFood(ing);
+      if (food) return food;
+      if (!ingredientBase.has(ing)) {
+        const a = Number(ing.amount) || 0;
+        if (!a) return null;
+        ingredientBase.set(ing, Object.fromEntries(NW_KEYS.map(k => [k, (Number(ing[k]) || 0) * 100 / a])));
+      }
+      return ingredientBase.get(ing);
+    }
+    function ingredientPer100Html(ing) {
+      if (ingredientWithoutNutrition(ing)) return '<span style="color:var(--danger);">ohne Nährwerte – bitte Lebensmittel neu auswählen</span>';
+      const b = ingredientPer100(ing);
+      if (!b) return '';
+      return nwPer100Text(b) + (resolveIngredientFood(ing) ? '' : ' · nicht im Katalog');
+    }
+
     window.updateIngredientAmount = function(idx, val) {
       const amount = parseFloat(val) || 0;
-      const food = foodDB.find(f => String(f.id) === String(recipeModalIngredients[idx].foodId));
-      recipeModalIngredients[idx].amount = amount;
-      if (food) {
-        recipeModalIngredients[idx].kcal = Math.round(food.kcal * amount / 100 * 10) / 10;
-        recipeModalIngredients[idx].protein = Math.round(food.protein * amount / 100 * 10) / 10;
-        recipeModalIngredients[idx].carbs = Math.round(food.carbs * amount / 100 * 10) / 10;
-        recipeModalIngredients[idx].fat = Math.round(food.fat * amount / 100 * 10) / 10;
-      }
+      const ing = recipeModalIngredients[idx];
+      const base = ingredientPer100(ing); // 076: ID, sonst exakter Name, sonst Rezeptkopie anteilig
+      const food = resolveIngredientFood(ing);
+      if (food) ing.foodId = food.id;
+      ing.amount = amount;
+      if (base) NW_KEYS.forEach(k => { ing[k] = Math.round((Number(base[k]) || 0) * amount / 100 * 10) / 10; });
+      const sumEl = document.querySelectorAll('#recipe-modal-ingredients .ing-sum')[idx];
+      if (sumEl) sumEl.textContent = ingredientSumText(ing);
       // Nur Summary neu berechnen, NICHT die Inputs neu rendern (würde Fokus zerstören)
       updateRecipeModalSummary();
     };
@@ -4298,7 +4380,7 @@
           style="padding:10px;border-bottom:1px solid var(--border);cursor:pointer;display:flex;justify-content:space-between;align-items:center;">
           <div>
             <div style="font-weight:500;font-size:14px;">${escHtml(f.name)}</div>
-            <div style="font-size:11px;color:var(--muted);">${fmt(f.kcal)} kcal / 100g</div>
+            <div style="font-size:11px;color:var(--muted);">${nwPer100Text(f)}</div>
           </div>
           <span style="color:var(--primary);font-size:20px;">+</span>
         </div>
@@ -4324,7 +4406,7 @@
           style="padding:10px;border-bottom:1px solid var(--border);cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <div style="pointer-events:none;">
             <div style="font-weight:500;font-size:14px;">${escHtml(it.name)}</div>
-            <div style="font-size:11px;color:var(--muted);">${fmt(it.kcal)} kcal / 100g</div>
+            <div style="font-size:11px;color:var(--muted);">${nwPer100Text(it)}</div>
           </div>
           <span class="fo-tag fo-tag--neutral" style="flex-shrink:0;">BLS</span>
         </div>`).join('');
@@ -4347,10 +4429,7 @@
         foodId: food.id,
         name: food.name,
         amount,
-        kcal: Math.round(food.kcal * amount / 100 * 10) / 10,
-        protein: Math.round(food.protein * amount / 100 * 10) / 10,
-        carbs: Math.round(food.carbs * amount / 100 * 10) / 10,
-        fat: Math.round(food.fat * amount / 100 * 10) / 10,
+        ...Object.fromEntries(NW_KEYS.map(k => [k, Math.round((Number(food[k]) || 0) * amount / 100 * 10) / 10])),
       });
       document.getElementById('recipe-ingred-search').value = '';
       document.getElementById('recipe-ingred-results').innerHTML = '';
@@ -4363,6 +4442,7 @@
       const name = document.getElementById('recipe-modal-name').value.trim();
       const portions = parseInt(document.getElementById('recipe-modal-portions').value) || 1;
       if (!name) { showToast('Bitte Rezeptname eingeben', 'bad'); return; }
+      if (!await confirmNaehrwertHinweise(rezeptHinweise(recipeModalIngredients))) return; // 076: nur Hinweis
       
       const currentRecipe = document.getElementById('recipe-modal-id').value ? recipes.find(r => String(r.id) === document.getElementById('recipe-modal-id').value) : null;
       const nutr = recipeNutritionFromIngredients(recipeModalIngredients, currentRecipe);
